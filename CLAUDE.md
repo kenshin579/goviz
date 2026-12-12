@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`goviz` is a Wails v2 desktop app that visualizes Go concurrency. It parses a Go **execution trace** (the same data `go tool trace` consumes, produced by `runtime/trace`) into a normalized model and renders a **hybrid view**: a goroutine timeline (top) plus a live, force-directed goroutine graph (bottom), both driven by a single shared playhead. Design rationale and the staged build history live in `docs/superpowers/specs/` and `docs/superpowers/plans/` — read the spec before making product/UX decisions.
+`goviz` is a Wails v2 desktop app that visualizes Go concurrency. It parses a Go **execution trace** (the same data `go tool trace` consumes, produced by `runtime/trace`) into a normalized model and renders a **hybrid view**: a goroutine timeline (top) plus a live, force-directed goroutine graph (bottom), both driven by a single shared playhead.
 
 Core constraint: **no runtime patching.** Unlike the project that inspired it (divan/gotrace, which patched the Go runtime and died from version churn), this tool only reads the official, stable Go 1.22+ trace format via `golang.org/x/exp/trace`.
 
@@ -54,4 +54,4 @@ trace.out → internal/parse.Parse → model.TraceSummary (JSON) → app.OpenTra
 
 ## Workflow conventions
 
-Specs and implementation plans are tracked under `docs/superpowers/`. Substantial features were built plan-by-plan (parser → timeline → playback/filter → graph → tooltips), each as its own PR. Follow the existing branch-per-feature + PR flow; never commit directly to `main`.
+Substantial features were built plan-by-plan (parser → timeline → playback/filter → graph → tooltips), each as its own PR. Follow the existing branch-per-feature + PR flow; never commit directly to `main`.
