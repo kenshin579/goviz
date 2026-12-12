@@ -83,7 +83,7 @@ cd frontend && npm test        # frontend (Vitest) unit tests
 cd frontend && npm run check   # svelte-check type-check
 ```
 
-See [CLAUDE.md](CLAUDE.md) for architecture details and contributor conventions; design specs and implementation plans live under `docs/superpowers/`.
+See [CLAUDE.md](CLAUDE.md) for architecture details and contributor conventions.
 
 ## Status
 
