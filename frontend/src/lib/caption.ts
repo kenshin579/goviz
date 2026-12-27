@@ -1,4 +1,5 @@
 import type { Where } from './code'
+import { waitKind } from './objects'
 import type { Lang } from './prefs'
 import type { Step } from './steps'
 import type { Op, TraceObject } from './types'
@@ -220,7 +221,7 @@ export function caption(s: Scene, lang: Lang): Caption {
     case 'end':
       return say(T.end, T.endBody)
     case 'block': {
-      const known = T.blockWhy[e.op === 'wait' && reason.includes('Cond') ? 'signal' : e.op ?? inside ?? kindOf(reason)]
+      const known = T.blockWhy[(!e.op && inside ? inside : waitKind(e)) as keyof Text['blockWhy']]
       const why = known ?? (reason ? T.reason : '')
       const several = reason === 'select' && !inside ? T.oneOfSeveral : ''
       return say(object ? T.blockOn : T.block, T.blockAt, why, several, s.step.forever ? T.forever : '')
@@ -234,9 +235,4 @@ export function caption(s: Scene, lang: Lang): Caption {
       return say(title, ...(over ? [T.blockAt, over] : [s.at ? T.wakeAt : T.wakeUnknown]))
     }
   }
-}
-
-// kindOf sorts the runtime's reasons for a wait that is not about an object.
-function kindOf(reason: string): keyof Text['blockWhy'] {
-  return reason.startsWith('GC') ? 'gc' : (reason as keyof Text['blockWhy'])
 }

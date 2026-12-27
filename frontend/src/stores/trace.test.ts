@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { get } from 'svelte/store'
 import { createTraceStore } from './trace'
+import { MAX_LANES } from '../lib/lanes'
 import { EVENT_MS, TIME_MS, type Pace } from '../lib/playback'
 import { goroutine, handoff, MAIN_GO } from '../lib/testTrace'
 
@@ -230,6 +231,60 @@ describe('selection', () => {
     s.toggleSelected(7)
     s.toggleSelected(9) // different -> switch
     expect(get(s.selectedId)).toBe(9)
+  })
+})
+
+describe('the sequence', () => {
+  it('is there with every trace that is not too crowded', () => {
+    const s = createTraceStore()
+    expect(get(s.sequence)).toBeNull()
+    s.load(opened())
+    expect(get(s.sequence)?.list.map((l) => l.name)).toEqual(['send', 'ch', 'main'])
+    const crowd = handoff()
+    crowd.goroutines.push(...Array.from({ length: MAX_LANES - 3 }, (_, i) => goroutine(10 + i)))
+    crowd.runs![0].goroutines = crowd.goroutines.map((g) => g.id)
+    s.load(opened(crowd))
+    expect(get(s.sequence)?.list).toHaveLength(MAX_LANES)
+    crowd.goroutines.push(goroutine(999))
+    crowd.runs![0].goroutines.push(999)
+    s.load(opened(crowd))
+    expect(get(s.sequence)).toBeNull()
+    s.setSelected(2)
+    s.refresh(opened(crowd))
+    expect(get(s.selectedId)).toBe(2)
+  })
+
+  it('has lanes for goroutines of the runtime on request', () => {
+    const s = createTraceStore()
+    s.load(opened(twoRuns()))
+    s.setRun(1)
+    expect(get(s.sequence)?.list.map((l) => l.goId)).toEqual([3])
+    s.setShowSystem(true)
+    expect(get(s.sequence)?.list.map((l) => l.goId)).toEqual([3, 4])
+  })
+
+  it('has channels to select next to goroutines', () => {
+    const s = loaded()
+    s.select('channel ch')
+    expect([get(s.selected), get(s.selectedId)]).toEqual(['channel ch', null])
+    s.setSelected(2)
+    expect([get(s.selected), get(s.selectedId)]).toEqual(['g2', 2])
+    s.select('')
+    expect(get(s.selectedId)).toBeNull()
+    s.select('channel ch')
+    s.setSelected(null)
+    expect(get(s.selected)).toBe('')
+  })
+
+  it('keeps the selected channel with new source, unless it has another name then', () => {
+    const s = loaded()
+    s.select('channel ch')
+    s.refresh(opened())
+    expect(get(s.selected)).toBe('channel ch')
+    const named = handoff()
+    named.objects![1].name = 'values'
+    s.refresh(opened(named))
+    expect(get(s.selected)).toBe('')
   })
 })
 

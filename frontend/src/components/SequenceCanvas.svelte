@@ -1,0 +1,408 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { traceStore } from '../stores/trace'
+  import { prefs } from '../stores/prefs'
+  import { labelsOf } from '../lib/format'
+  import { laneName, type Lane } from '../lib/lanes'
+  import {
+    HEAD, ROW, approach, axisOf, focusOn, headerLines, labelOf, layoutOf, lineAt, markAt, pathOf, revealAcross, spanAt, stepsWithin, touches,
+    type Mark, type Span,
+  } from '../lib/sequence'
+  import { timeAt } from '../lib/steps'
+  import { edgeTooltip, intervalTooltip, spanTooltip } from '../lib/tooltip'
+
+  const { view, summary, track, sequence, position, step, playing, selected } = traceStore
+  const { dict, palette, pace } = prefs
+  const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  const SANS = 'system-ui, sans-serif'
+  const MONO = 'ui-monospace, Menlo, monospace'
+  const LATER = 0.24 // alpha of what has not happened yet
+  const FAR = 12 // rows. Further than that the picture jumps
+  const SHADE = 28 // pixels, at an edge where there is more
+  const TIP = 6 // pixels, between the tip of an arrow and the middle of its lane
+  const STUB = 20 // pixels, for an arrow or a line that does not reach another lane
+
+  let box: HTMLDivElement
+  let canvas: HTMLCanvasElement
+  let width = 0
+  let height = 0
+  let left = 0 // how far it is scrolled sideways
+  let line = 0 // the row of the line for "now", on its way to target
+  let tip: { text: string; x: number; y: number } | null = null
+
+  $: labels = labelsOf($summary?.goroutines ?? [])
+  $: axis = $track ? axisOf($track, $pace) : (p: number) => p
+  $: target = $track ? lineAt($track, $position, $pace) : 0
+  $: focus = $sequence ? focusOn($sequence, $selected) : null
+  $: line = glide(target, axis)
+  $: layout = layoutOf($sequence?.list.length ?? 0, { width, height }, line)
+  $: void [layout, left, $sequence, $step, focus, $dict, $palette], draw()
+  $: follow($step, $sequence, width)
+  $: if (focus && width) show([focus.lane], focus.lane)
+  $: if ($playing || $step >= 0) tip = null
+
+  // glide is where the line is right now. When it has not far to go it moves there, but
+  // another picture starts where it belongs.
+  let raf = 0
+  let ticked = 0
+  let drawn: typeof axis
+  function glide(to: number, by: typeof axis): number {
+    const other = by !== drawn
+    drawn = by
+    if (other || calm || ($playing && $pace === 'time') || Math.abs(to - line) > FAR) return to
+    if (to !== line && !raf) raf = requestAnimationFrame(frame)
+    return line
+  }
+  function frame(now: number) {
+    line = approach(line, target, ticked ? now - ticked : 16)
+    ticked = line === target ? 0 : now
+    raf = line === target ? 0 : requestAnimationFrame(frame)
+  }
+
+  // follow scrolls sideways to the lanes of the current step, at the start to the goroutine
+  // everything began with.
+  function follow(k: number, seq: typeof $sequence, room: number) {
+    const own = seq?.goroutine.get($track?.steps[k]?.event?.goId ?? $view?.goroutines[0]?.id ?? 0)
+    if (!seq || own === undefined || !room) return
+    const mark = seq.marks[k]
+    show([own, ...(mark ? pathOf(mark) : [])], own)
+  }
+  function show(lanes: number[], main: number) {
+    const to = revealAcross(lanes, main, layout, box.scrollLeft, width)
+    if (to !== null) box.scrollTo({ left: to, behavior: calm || ($playing && $pace === 'time') ? 'auto' : 'smooth' })
+  }
+
+  const nameOf = (lane: Lane) => laneName(lane, $dict.collector)
+  // fullName is what the lane is called where there is room.
+  function fullName(lane: Lane): string {
+    if (lane.goId !== undefined) return labels.get(lane.goId) ?? ''
+    return $dict.objects[lane.kind ?? 'channel'](nameOf(lane)) + (lane.number && ` ${lane.number}`)
+  }
+
+  function draw() {
+    const seq = $sequence
+    const t = $track
+    const ctx = canvas?.getContext('2d')
+    if (!ctx || !seq || !t || !width) return
+    const P = $palette
+    const dpr = window.devicePixelRatio || 1
+    const [w, h] = [Math.round(width * dpr), Math.round(height * dpr)]
+    if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h]
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.fillStyle = P.canvasBg
+    ctx.fillRect(0, 0, width, height)
+    ctx.translate(-left, 0)
+    ctx.textBaseline = 'middle'
+
+    const L = layout
+    const count = t.steps.length
+    const rowY = (at: number) => L.y(axis(at))
+    const now = L.y(line)
+    const top = Math.max(HEAD, rowY(0))
+    const bottom = Math.min(height, rowY(count))
+    const lineOf = (site: number) => $view?.sites?.[site]?.line ?? 0
+    const inSight = (lane: number) => L.x(lane) > left - L.lane && L.x(lane) < left + width + L.lane
+
+    const stroke = (color: string, lineWidth: number, alpha: number, ...points: [number, number][]) => {
+      ctx.globalAlpha = alpha
+      ctx.strokeStyle = color
+      ctx.lineWidth = lineWidth
+      ctx.beginPath()
+      points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+      ctx.stroke()
+    }
+    const arrow = (color: string, lineWidth: number, alpha: number, x0: number, x1: number, y: number) => {
+      const head = 6 + lineWidth
+      const toward = Math.sign(x1 - x0)
+      x1 -= toward * TIP // in front of the dot or the bar
+      const back = x1 - toward * head
+      stroke(color, lineWidth, alpha, [x0, y], [back, y])
+      ctx.fillStyle = color
+      ctx.beginPath()
+      ctx.moveTo(x1, y)
+      ctx.lineTo(back, y - head * 0.6)
+      ctx.lineTo(back, y + head * 0.6)
+      ctx.fill()
+    }
+    const dot = (x: number, y: number, radius: number, alpha: number, fill: string, ring?: string, lineWidth = 0) => {
+      ctx.globalAlpha = alpha
+      ctx.beginPath()
+      ctx.arc(x, y, radius, 0, Math.PI * 2)
+      ctx.fillStyle = fill
+      ctx.fill()
+      if (!ring) return
+      ctx.strokeStyle = ring
+      ctx.lineWidth = lineWidth
+      ctx.stroke()
+    }
+    const label = (text: string, x: number, y: number, align: CanvasTextAlign, strong: boolean, alpha: number) => {
+      ctx.font = `${strong ? 700 : 500} 11.5px ${SANS}`
+      ctx.textAlign = align
+      const wide = ctx.measureText(text).width
+      if (align === 'center') {
+        // Not under the shades at the edges.
+        const [from, to] = [left + (left > 4 ? SHADE : 0), left + width - (left + width < L.width - 4 ? SHADE : 0)]
+        x = Math.min(to - wide / 2 - 5, Math.max(from + wide / 2 + 5, x))
+      }
+      ctx.globalAlpha = 0.85 * (strong ? 1 : alpha)
+      ctx.fillStyle = P.canvasBg
+      ctx.fillRect(x - 4 - (align === 'center' ? wide / 2 : align === 'right' ? wide : 0), y - 8, wide + 8, 16)
+      ctx.globalAlpha = alpha
+      ctx.fillStyle = strong ? P.ring : P.muted
+      ctx.fillText(text, x, y)
+    }
+
+    // The row of the current step.
+    if ($step > 0) {
+      ctx.globalAlpha = 0.06
+      ctx.fillStyle = P.ring
+      ctx.fillRect(left, rowY($step) - ROW / 2, width, ROW)
+    }
+
+    // Objects are bands from top to bottom.
+    seq.list.forEach((lane, i) => {
+      if (!lane.kind || !inSight(i) || bottom <= top) return
+      const thick = lane.kind === 'channel' ? 14 : 8
+      ctx.globalAlpha = focus && focus.lane !== i && seq.list[focus.lane].kind ? 0.08 : 0.2
+      ctx.fillStyle = P.category[lane.kind === 'channel' || lane.kind === 'mutex' ? lane.kind : 'other']
+      ctx.fillRect(L.x(i) - thick / 2, top, thick, bottom - top)
+    })
+
+    // What every goroutine does.
+    const bar = (x: number, span: Span, from: number, to: number, alpha: number) => {
+      const y0 = Math.max(top, from)
+      const y1 = Math.min(bottom, to)
+      if (y1 <= y0) return
+      if (span.state === 'blocked') {
+        ctx.setLineDash([2, 5])
+        ctx.lineDashOffset = (y0 - from) % 7
+        stroke(P.state.blocked, 2, alpha, [x, y0], [x, y1])
+        ctx.setLineDash([])
+        return
+      }
+      const thick = span.state === 'running' ? 11 : 6
+      ctx.globalAlpha = alpha
+      ctx.fillStyle = P.state[span.state]
+      ctx.fillRect(x - thick / 2, y0, thick, y1 - y0)
+    }
+    for (const [i, spans] of seq.spans) {
+      if (!inSight(i)) continue
+      const alpha = !focus || focus.bright.has(i) ? 1 : P.ghost
+      for (const span of spans) {
+        const [y0, y1] = [rowY(span.from), rowY(span.to)]
+        if (y1 < HEAD) continue
+        if (y0 > height) break
+        bar(L.x(i), span, y0, Math.min(y1, now), alpha)
+        bar(L.x(i), span, Math.max(y0, now), y1, alpha * LATER)
+      }
+    }
+
+    // Where the recording begins and ends, and who still waits then.
+    const last = rowY(count)
+    for (const i of seq.stuck) {
+      if (!inSight(i) || last < HEAD || last > height + 5) continue
+      const alpha = (!focus || focus.bright.has(i) ? 1 : P.ghost) * ($step < count - 1 ? LATER : 1)
+      for (const d of [-5, 5]) stroke(P.state.blocked, 2.4, alpha, [L.x(i) - d, last - 5], [L.x(i) + d, last + 5])
+    }
+    ctx.font = `500 11px ${SANS}`
+    for (const [y, text, off] of [[rowY(0), $dict.atStart, -9], [last, $dict.atEnd, 14]] as const) {
+      if (y < HEAD || y > height) continue
+      ctx.setLineDash([3, 4])
+      stroke(P.muted, 1, 0.5, [left, y], [left + width, y])
+      ctx.setLineDash([])
+      ctx.globalAlpha = 1
+      ctx.textAlign = 'left'
+      ctx.fillStyle = P.muted
+      ctx.fillText(text, left + 8, y + off)
+    }
+
+    const drawMark = (m: Mark, current: boolean) => {
+      const y = rowY(m.step)
+      const alpha = (!focus || touches(focus, m) ? 1 : P.ghost) * (m.step <= $step ? 1 : LATER)
+      const s = t.steps[m.step]
+      const path = pathOf(m)
+      const xs = path.map(L.x)
+      if (Math.max(...xs) < left - L.lane || Math.min(...xs) > left + width + L.lane) return
+      let text = $pace === 'time' && !current ? '' : labelOf(s, m, current, lineOf, $dict)
+      // The label is at the object. When that is out of sight it says which one it is.
+      if (text && m.via !== undefined && Math.abs(L.x(m.via) - left - width / 2) > width / 2) text = `${nameOf(seq.list[m.via])} · ${text}`
+      // The other end of what does not reach another lane. In the last lane that is to its left.
+      const lone = xs[0]
+      const side = lone + STUB + 90 > L.width ? -1 : 1
+      const beside = () => text && label(text, lone + side * (STUB + 6), y, side > 0 ? 'left' : 'right', current, alpha)
+
+      if (m.kind === 'wait') {
+        const color = current ? P.ring : s.forever ? P.state.blocked : P.muted
+        const end = m.via === undefined ? lone + side * (STUB - 4) : xs[1]
+        const toward = Math.sign(end - lone)
+        stroke(color, current ? 2.2 : 1, alpha * (current ? 1 : 0.6), [lone, y], [end - toward * 4.5, y])
+        dot(end, y, 4.5, alpha, P.canvasBg, color, current ? 2.2 : 1.3)
+        if (m.via === undefined) beside()
+        else if (text) label(text, (lone + end) / 2, y - 12, 'center', current, alpha)
+        return
+      }
+
+      const color = m.kind === 'start' ? (current ? P.ring : P.muted) : P.category[m.category]
+      const thick = m.kind === 'start' ? (current ? 2.2 : 1.3) : current ? 3.6 : 1.8
+      if (m.kind === 'start') ctx.setLineDash([5, 4])
+      if (xs.length === 1) arrow(color, thick, alpha, lone + side * STUB, lone, y)
+      else if (xs.length === 2) arrow(color, thick, alpha, xs[0], xs[1], y)
+      else {
+        // It turns back at the object.
+        stroke(color, thick, alpha, [xs[0], y - 3], [xs[1], y - 3], [xs[1], y + 4])
+        arrow(color, thick, alpha, xs[1], xs[2], y + 4)
+      }
+      ctx.setLineDash([])
+      if (m.woken !== undefined) dot(L.x(m.woken), y + (xs.length === 3 ? (m.woken === path[0] ? -3 : 4) : 0), current ? 5 : 3.5, alpha, color, P.canvasBg, 1.5)
+      if (xs.length === 1) beside()
+      else if (text) label(text, m.via === undefined ? (xs[0] + xs[1]) / 2 : L.x(m.via), y - (xs.length === 3 ? 14 : 12), 'center', current, alpha)
+    }
+    const [first, end] = stepsWithin(count, axis, L.row(HEAD) - 1, L.row(height) + 1)
+    for (let k = first; k < end; k++) {
+      const m = seq.marks[k]
+      if (m && k !== $step) drawMark(m, false)
+      const e = t.steps[k].event
+      const lane = e?.kind === 'end' ? seq.goroutine.get(e.goId) : undefined
+      if (lane === undefined) continue
+      const alpha = (!focus || focus.bright.has(lane) ? 1 : P.ghost) * (k <= $step ? 1 : LATER)
+      stroke(P.muted, 2, alpha, [L.x(lane) - 8, rowY(k)], [L.x(lane) + 8, rowY(k)])
+    }
+
+    stroke(P.accent, 1.2, 0.9, [left, now], [left + width, now])
+    const current = seq.marks[$step]
+    if (current) drawMark(current, true)
+
+    // The names stay on top.
+    ctx.globalAlpha = 1
+    ctx.fillStyle = P.canvasBg
+    ctx.fillRect(left, 0, width, HEAD)
+    stroke(P.dim, 1, 1, [left, HEAD - 0.5], [left + width, HEAD - 0.5])
+    ctx.textAlign = 'center'
+    const fonts = [`600 12.5px ${SANS}`, `500 11px ${MONO}`]
+    const fits = (text: string, i: 0 | 1) => {
+      ctx.font = fonts[i]
+      return ctx.measureText(text).width <= L.lane - 8
+    }
+    seq.list.forEach((lane, i) => {
+      if (!inSight(i)) return
+      const name = nameOf(lane)
+      const [first, second] = headerLines(name, lane.number, fits)
+      const below = second || (lane.kind === 'library' && name !== $dict.collector ? $dict.inside : '')
+      ctx.globalAlpha = !focus || focus.lane === i ? 1 : 0.45
+      ctx.fillStyle = lane.kind ? P.categoryText[lane.kind === 'channel' || lane.kind === 'mutex' ? lane.kind : 'other'] : P.ring
+      ctx.font = fonts[0]
+      ctx.fillText(first, L.x(i), below ? 16 : 23)
+      if (!below) return
+      if (!lane.kind) ctx.fillStyle = P.muted
+      ctx.font = fonts[1]
+      ctx.fillText(below, L.x(i), 32)
+    })
+    ctx.globalAlpha = 1
+  }
+
+  const pointOf = (e: MouseEvent): [number, number] => {
+    const r = canvas.getBoundingClientRect()
+    return [e.clientX - r.left + left, e.clientY - r.top]
+  }
+  const stepOn = (x: number, y: number) => ($sequence && y > HEAD ? markAt($sequence, layout, axis, x, y) : null)
+
+  function onClick(e: MouseEvent) {
+    if (!$sequence) return
+    const [x, y] = pointOf(e)
+    const k = stepOn(x, y)
+    if (k !== null) return traceStore.seek(k)
+    const lane = $sequence.list[layout.laneAt(x)]
+    traceStore.select(!lane || lane.key === $selected ? '' : lane.key)
+  }
+
+  function onMove(e: PointerEvent) {
+    if (!$sequence || !$track || !$view || $playing) return
+    const [x, y] = pointOf(e)
+    const text = describe(x, y)
+    tip = text ? { text, x: Math.min(x - left + 14, width - 220), y: y + 16 > height - 50 ? y - 46 : y + 16 } : null
+  }
+
+  function describe(x: number, y: number): string {
+    const seq = $sequence!
+    const objects = $view!.objects ?? []
+    const objectOf = (o: number | undefined) => (o ? (objects[o] ?? null) : null)
+    const k = stepOn(x, y)
+    if (k !== null) {
+      const e = $track!.steps[k].event!
+      const m = seq.marks[k]!
+      const object = objectOf(e.object)
+      const name = (id: number | undefined) => (id ? (labels.get(id) ?? `g${id}`) : '')
+      if (m.kind === 'wait') return intervalTooltip(name(e.goId), 'blocked', e.reason ?? '', object, $dict)
+      if (m.kind === 'start') return e.by ? `${name(e.by)} → ${name(e.goId)}\n${$dict.started}` : name(e.goId)
+      const ends = [name(e.by), name(e.goId)]
+      if (m.woken === m.from) ends.reverse()
+      return edgeTooltip(m.category, object ? [object] : [], ends[0], ends[1], $dict).replace(/^ → /, '→ ')
+    }
+    const i = layout.laneAt(x)
+    const lane = seq.list[i]
+    if (!lane) return ''
+    const span = y > HEAD && lane.goId !== undefined ? spanAt(seq, i, axis, layout.row(y)) : null
+    if (!span) return fullName(lane)
+    return spanTooltip(fullName(lane), span, objectOf(span.event?.object), timeAt($track!, span.to) - timeAt($track!, span.from), $dict)
+  }
+
+  // Scrolling goes from step to step, as far as the picture moves.
+  let scrolled = 0
+  function onWheel(e: WheelEvent) {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || e.ctrlKey) return
+    e.preventDefault()
+    scrolled += e.deltaMode === 1 ? e.deltaY * ROW : e.deltaY
+    const steps = Math.trunc(scrolled / ROW)
+    scrolled -= steps * ROW
+    if (steps) traceStore.nudge(steps)
+  }
+
+  onMount(() => {
+    const measure = () => {
+      width = box.clientWidth
+      height = box.clientHeight
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(box)
+    return () => {
+      ro.disconnect()
+      cancelAnimationFrame(raf)
+    }
+  })
+</script>
+
+<div class="wrap">
+  <!-- svelte-ignore a11y-click-events-have-key-events a11y-no-noninteractive-element-interactions -->
+  <div class="box" bind:this={box} on:scroll={() => (left = box.scrollLeft)} on:wheel|nonpassive={onWheel}>
+    <div class="wide" style="width:{layout.width}px">
+      <canvas
+        bind:this={canvas}
+        style="width:{width}px; height:{height}px"
+        aria-label={$dict.seqHow}
+        on:click={onClick}
+        on:pointermove={onMove}
+        on:pointerleave={() => (tip = null)}
+      ></canvas>
+    </div>
+  </div>
+  {#if left > 4}<i class="edge l" style="width:{SHADE}px"></i>{/if}
+  {#if left + width < layout.width - 4}<i class="edge r" style="width:{SHADE}px"></i>{/if}
+  {#if tip}<div class="tip" style="left:{tip.x}px; top:{tip.y}px">{tip.text}</div>{/if}
+</div>
+
+<style>
+  .wrap { position: absolute; inset: 0; }
+  .box { width: 100%; height: 100%; overflow-x: auto; overflow-y: hidden; }
+  .wide { height: 100%; }
+  canvas { position: sticky; left: 0; display: block; cursor: pointer; }
+  .edge { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+  .l { left: 0; background: linear-gradient(to right, var(--bg), transparent); }
+  .r { right: 0; background: linear-gradient(to left, var(--bg), transparent); }
+  .tip {
+    position: absolute; pointer-events: none; white-space: pre; z-index: 10;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 4px; padding: 4px 8px; font-size: 12px; line-height: 1.35;
+  }
+</style>

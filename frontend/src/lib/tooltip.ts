@@ -1,5 +1,5 @@
-import type { IntervalState } from './format'
-import type { EdgeCategory, ObjectKind, TraceObject } from './types'
+import { duration, type IntervalState } from './format'
+import type { EdgeCategory, ObjectKind, TraceEvent, TraceObject } from './types'
 
 // The slice of the i18n Dict that tooltips need (structural — pass the whole Dict).
 export interface TooltipCopy {
@@ -25,6 +25,19 @@ export function intervalTooltip(
   if (state === 'blocked' && blockReason) detail.push(blockReason)
   if (state === 'blocked' && object) detail.push(L.objects[object.kind](object.name))
   return `${label}\n${detail.join(' · ')}`
+}
+
+// spanTooltip describes what a goroutine did for some time in the sequence view: how long,
+// and on which processor or for what it waited.
+export function spanTooltip(
+  label: string,
+  span: { state: IntervalState; event?: TraceEvent },
+  object: TraceObject | null,
+  ns: number,
+  L: TooltipCopy,
+): string {
+  const proc = span.state === 'running' && span.event?.proc !== undefined && span.event.proc >= 0 ? ` (P${span.event.proc})` : ''
+  return `${intervalTooltip(label, span.state, span.event?.reason ?? '', object, L)}${proc} · ${duration(ns)}`
 }
 
 // nodeTooltip describes a hovered graph node at the current playhead time.

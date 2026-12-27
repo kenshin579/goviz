@@ -5,11 +5,13 @@ import type { Pace } from './playback'
 export type Lang = 'en' | 'ko'
 export type Theme = 'dark' | 'light'
 export type GuideVariant = 'tour' | 'callouts' | 'inline'
+export type ViewKind = 'sequence' | 'timeline'
 
 export interface Prefs {
   lang: Lang
   theme: Theme
   guide: GuideVariant
+  picture: ViewKind // which one to show beside the code
   loop: boolean
   pace: Pace
   labels: boolean | null // null = no choice made, see effectiveLabels
@@ -22,6 +24,7 @@ export const KEYS = {
   lang: 'goviz.lang',
   theme: 'goviz.theme',
   guide: 'goviz.guide',
+  picture: 'goviz.picture',
   loop: 'goviz.loop',
   pace: 'goviz.pace',
   labels: 'goviz.labels',
@@ -55,6 +58,7 @@ export function loadPrefs(storage: StorageLike | null, navLang?: string): Prefs 
     lang: lang === 'en' || lang === 'ko' ? lang : detectLang(navLang),
     theme: theme === 'light' ? 'light' : 'dark',
     guide: guide === 'callouts' || guide === 'inline' ? guide : 'tour',
+    picture: get(KEYS.picture) === 'timeline' ? 'timeline' : 'sequence',
     loop: bool(KEYS.loop),
     pace: get(KEYS.pace) === 'time' ? 'time' : 'event',
     labels: labels === null ? null : labels === 'true',

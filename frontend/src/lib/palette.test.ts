@@ -26,4 +26,15 @@ describe('makePalette', () => {
     expect(p.text).toBe('#333a4a')
     expect(p.accent).toBe('#3e6fd9')
   })
+  it('has readable text for every category and theme', () => {
+    const light = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const contrast = (a: string, b: string) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05)
+    for (const theme of ['dark', 'light'] as const) {
+      const p = makePalette(theme, false)
+      for (const color of [...Object.values(p.categoryText), p.muted]) expect(contrast(color, p.canvasBg)).toBeGreaterThan(4.5)
+    }
+  })
 })
