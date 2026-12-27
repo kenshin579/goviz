@@ -14,7 +14,7 @@ Go backend (run from repo root):
 - `go build ./...` — build all Go packages (includes the Wails `main` package; `//go:embed all:frontend/dist` requires `frontend/dist/gitkeep` to exist — keep it tracked).
 - `go test ./...` — full Go test suite.
 - `go test ./internal/parse -run TestParseProducesChannelCausalEdge -v` — single Go test.
-- `go run ./cmd/tracedump <trace.out>` — parse a trace and print the `TraceSummary` JSON (the fastest way to inspect parser output without the GUI).
+- `go run ./cmd/tracedump <trace.out>` — parse a trace, name its channels and locks, and print the `TraceSummary` JSON (the fastest way to inspect the output without the GUI).
 
 Frontend (run from `frontend/`):
 - `npm test` — Vitest unit suite. `npm test -- timelineLayout` runs one file by name substring.
@@ -31,15 +31,17 @@ After `wails build`/`wails dev`, the working tree may show spurious changes to `
 
 **One-way data pipeline:**
 ```
-trace.out → internal/parse.Parse → model.TraceSummary (JSON) → app.OpenTrace binding
+trace.out → internal/parse.Parse → model.TraceSummary → internal/naming.Name (adds objects)
+          → JSON → app.OpenTrace binding
           → frontend stores/trace.ts → lib/* (pure view math) → *Canvas.svelte (draw)
 ```
 
-**Layering principle — "heavy compute in Go, draw in JS":** the Go side produces a fully rendering-ready `model.TraceSummary`; the frontend never re-parses. Swapping the data source later (e.g. a different collector) would not touch the frontend. `cmd/tracedump` and the Wails `app.go` binding are both thin wrappers over `internal/parse.Parse`.
+**Layering principle — "heavy compute in Go, draw in JS":** the Go side produces a fully rendering-ready `model.TraceSummary`; the frontend never re-parses. Swapping the data source later (e.g. a different collector) would not touch the frontend. `cmd/tracedump` and the Wails `app.go` binding are both thin wrappers over `internal/parse.Parse` and `internal/naming.Name`. `sample.go` holds the built-in sample and embeds itself, because the installed app has no source to name `ch`, `mu` and `wg` from.
 
 **Go packages (`internal/`):**
-- `model` — pure data types only (no logic). `TraceSummary{startTime,endTime,goroutines[],edges[],events[],sites[]}`; JSON tags are the frontend contract. `Stacks` is `json:"-"`: full stacks stay on the Go side, views get one source line per event (`Sites`).
+- `model` — pure data types only (no logic). `TraceSummary{startTime,endTime,goroutines[],edges[],events[],sites[],objects[]}`; JSON tags are the frontend contract. `Stacks` is `json:"-"`: full stacks stay on the Go side, views get one source line per event (`Sites`).
 - `parse` — a **single forward pass** over `x/exp/trace` events. Builds per-goroutine state intervals (Running/Runnable/Blocked), causal edges AND the flat event list (`existing create block wake run yield end`) in one loop. Causal edges come from `GoWaiting → GoRunnable` transitions: the goroutine that *executed* that event (`ev.Goroutine()`) is recorded as the unblocker. The block reason is captured when entering `GoWaiting` (not on the unblock) and classified via `causality`. `stacks.go` keeps each distinct stack once and picks the innermost frame of the program's own code as the event's `Site`/`BySite` (not the standard library, dependencies or generated files; works for `-trimpath` builds too).
+- `naming` — finds which channel, lock or WaitGroup each wait was about (`Event.Object`, `Op`, `ByOp`, `TraceSummary.Objects`) and what the program calls it. `stack.go` tells from the library frames what a stack was doing (exact matches only), `code.go` parses and type-checks the traced packages without following imports, `resolve.go` follows a variable through parameters, closures and `go` statements to its owner, `static.go` does the same from the source alone for goroutines from before the trace, and `naming.go` joins both ends of every wake-up (union-find).
 - `causality` — pure `Classify(reason)` → channel/mutex/other from the block-reason string.
 
 **Frontend split — this is the testing strategy, follow it:** all view *decisions* live in pure, Vitest-tested modules under `src/lib/` (`timeMap` time↔pixel scale, `timelineLayout`, `activeAt` state-at-time + active-edges, `graphModel`, `filter`, `hit` hit-testing, `tooltip` text, `format` colors/labels). Svelte components (`TimelineCanvas`, `GraphCanvas`, `Controls`, `Legend`) are thin: they wire the pure functions to a `<canvas>` and are verified visually, not by unit tests. **When adding canvas behavior, put the math in a `lib/` function with tests and keep the component a thin renderer.** `stores/trace.ts` is the single source of truth (loaded summary, `playhead`, `playing`, `speed`, `showSystem`, `selectedId`); both canvases subscribe to it, which is what keeps the timeline and graph in lockstep.
@@ -50,7 +52,10 @@ trace.out → internal/parse.Parse → model.TraceSummary (JSON) → app.OpenTra
 - **Data-contract quirks the frontend must honor:** `name` is often `""` (main + goroutines alive at trace start) → fall back to `g<id>` (`goroutineLabel`); `endedAt === 0` is a "never ended" sentinel (≠ a real time) → extend to `endTime` (`effectiveEnd`); times are large absolute ns → normalize against `startTime` for display; a `Blocked` interval's `blockReason` may be empty; parked `runtime.*` goroutines often only appear near the trace end (their pre-history isn't in the trace — do not fabricate it) and are filtered by default via `isSystemGoroutine`.
 - **Same state written twice is not an event:** about once a second the tracer starts a new generation and writes every goroutine's state again (`from == to`, no reason). `parse` skips these; treating one as a new wait loses the block reason and turns channel edges into "other". `trace.FlightRecorder.WriteTo` forces a new generation in tests.
 - **What events can't know:** zero numbers are left out of the JSON. No `by` means no goroutine did it (timer, network poller, finished syscall), and no `site`/`bySite` means unknown. A goroutine that waited since before the trace and is woken within the first second has no recorded wait line. `existing` events sit at `startTime` because the state is known to have held since then; intervals still start where the tracer wrote it.
-- **Edges are inferred, not authoritative:** the trace has no channel identity or transferred values. UI labels causal edges "(inferred)" on purpose (`tooltip.ts`) — preserve that honesty.
+- **Edges and names are inferred, not authoritative:** the trace has no channel identity or transferred values. Names come from the source at the recorded lines. UI labels causal edges "(inferred)" on purpose (`tooltip.ts`) — preserve that honesty.
+- **No name beats a wrong name:** calling two channels one is the worst thing `naming` can do, so every doubt ends in no object (0). Numbers (`reply #1`, `reply #2`) are only given to objects that surely differ; the same name without a number may be the same object. Source that is missing, or no longer has the function at the recorded line, gives no names.
+- **`naming` is tested against real addresses:** scenarios in `scenarios_test.go` call `note(name, x)` right before they may wait, which logs the address into the trace. `TestNamesMatchAddresses` then checks that one address is one object. Add a scenario when you add a rule, and check that it fails without the rule: joining both ends hides many mistakes.
+- **Go types bound to the frontend must not be called like JavaScript built-ins:** Wails puts them in a namespace where they hide the real ones, so it is `SyncObject`, not `Object`.
 - **Tests are invariant-based, not golden:** goroutine scheduling is nondeterministic, so Go parser tests generate a trace in-process and assert structural invariants (e.g. "an unbuffered rendezvous always yields a `chan` Blocked interval and a Channel causal edge"), never exact event sequences. Keep new tests in this style.
 - **Go version:** the `go` directive is `1.26.4` (matches the dev toolchain; the pinned `golang.org/x/exp` requires ≥1.25); the trace format support is Go 1.22+ only (old-format traces are rejected by the reader).
 

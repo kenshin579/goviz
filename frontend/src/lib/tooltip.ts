@@ -1,5 +1,5 @@
 import type { IntervalState } from './format'
-import type { EdgeCategory } from './types'
+import type { EdgeCategory, ObjectKind, TraceObject } from './types'
 
 // The slice of the i18n Dict that tooltips need (structural — pass the whole Dict).
 export interface TooltipCopy {
@@ -7,14 +7,24 @@ export interface TooltipCopy {
   notAlive: string
   cats: Record<EdgeCategory, string>
   inferred: string
+  objects: Record<ObjectKind, (name: string) => string>
 }
 
 // intervalTooltip describes a hovered timeline interval. The block reason is
 // only meaningful (and shown) for blocked intervals that carry one; reasons are
-// raw runtime strings ("chan receive") and are intentionally not translated.
-export function intervalTooltip(label: string, state: IntervalState, blockReason: string, L: TooltipCopy): string {
-  const detail = state === 'blocked' && blockReason ? `${L.states[state]} · ${blockReason}` : L.states[state]
-  return `${label}\n${detail}`
+// raw runtime strings ("chan receive") and are intentionally not translated. object is
+// what it waits for, null when unknown.
+export function intervalTooltip(
+  label: string,
+  state: IntervalState,
+  blockReason: string,
+  object: TraceObject | null,
+  L: TooltipCopy,
+): string {
+  const detail = [L.states[state]]
+  if (state === 'blocked' && blockReason) detail.push(blockReason)
+  if (state === 'blocked' && object) detail.push(L.objects[object.kind](object.name))
+  return `${label}\n${detail.join(' · ')}`
 }
 
 // nodeTooltip describes a hovered graph node at the current playhead time.
@@ -22,10 +32,22 @@ export function nodeTooltip(label: string, state: IntervalState | null, L: Toolt
   return `${label}\n${state ? L.states[state] : L.notAlive}`
 }
 
-// edgeTooltip describes a hovered causal edge. The trace exposes no channel
-// identity or transferred value, so every relation is labelled inferred.
-export function edgeTooltip(category: EdgeCategory, fromLabel: string, toLabel: string, L: TooltipCopy): string {
-  return `${fromLabel} → ${toLabel}\n${L.cats[category]} (${L.inferred})`
+// How many objects an edge tooltip names before it just says there are more.
+const MAX_OBJECTS = 3
+
+// edgeTooltip describes a hovered causal edge by the objects it goes through, or by its
+// category when none is known. Neither is in the trace itself: objects come from the
+// source code around the wake-ups. So every relation is labelled inferred.
+export function edgeTooltip(
+  category: EdgeCategory,
+  objects: TraceObject[],
+  fromLabel: string,
+  toLabel: string,
+  L: TooltipCopy,
+): string {
+  const names = objects.slice(0, MAX_OBJECTS).map((o) => L.objects[o.kind](o.name))
+  if (objects.length > MAX_OBJECTS) names.push('…')
+  return `${fromLabel} → ${toLabel}\n${names.join(', ') || L.cats[category]} (${L.inferred})`
 }
 
 // regionTooltip shows a hovered region's name and its duration (ms, 3 decimals).

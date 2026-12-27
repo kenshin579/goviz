@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/kenshin579/goviz/internal/naming"
 	"github.com/kenshin579/goviz/internal/parse"
 )
 
@@ -27,6 +28,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "parse: %v\n", err)
 		os.Exit(1)
 	}
+	naming.Name(sum, naming.Disk)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(sum); err != nil {

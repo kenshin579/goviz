@@ -9,6 +9,7 @@ export interface LayoutRect {
   state: IntervalState
   color: string
   blockReason: string
+  start: number // real trace time (ns), to look up what a blocked one waits for
 }
 
 export interface RegionRect {
@@ -73,6 +74,7 @@ function buildLane(
       state: iv.state,
       color: colorOf(iv.state),
       blockReason: iv.blockReason ?? '',
+      start: iv.start,
     }
   })
   const regs = g.regions ?? []

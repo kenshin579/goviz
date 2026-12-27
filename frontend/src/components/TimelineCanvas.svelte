@@ -7,6 +7,7 @@
   import { makeTimeScale } from '../lib/timeMap'
   import { visibleGoroutines } from '../lib/filter'
   import { hitTimeline } from '../lib/hit'
+  import { waitedFor } from '../lib/objects'
   import { intervalTooltip, regionTooltip, logTooltip, taskTooltip } from '../lib/tooltip'
   import { taskColor } from '../lib/format'
   import { causalNeighbors } from '../lib/causalFocus'
@@ -215,7 +216,8 @@
     if (!h) {
       tip = null
     } else if (h.kind === 'interval') {
-      tip = { text: intervalTooltip(h.lane.label, h.rect.state, h.rect.blockReason, $dict), x, y }
+      const object = $summary ? waitedFor($summary, h.lane.goroutineId, h.rect.start) : null
+      tip = { text: intervalTooltip(h.lane.label, h.rect.state, h.rect.blockReason, object, $dict), x, y }
     } else if (h.kind === 'region') {
       tip = { text: regionTooltip(h.region.name, h.region.start, h.region.end), x, y }
     } else {

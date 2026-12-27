@@ -6,9 +6,18 @@ const KO = t('ko')
 
 describe('intervalTooltip', () => {
   it('shows label + localized state, appending the block reason when present', () => {
-    expect(intervalTooltip('worker', 'blocked', 'chan receive', EN)).toBe('worker\nblocked · chan receive')
-    expect(intervalTooltip('worker', 'running', '', EN)).toBe('worker\nrunning')
-    expect(intervalTooltip('worker', 'blocked', 'chan receive', KO)).toBe('worker\n차단됨 · chan receive')
+    expect(intervalTooltip('worker', 'blocked', 'chan receive', null, EN)).toBe('worker\nblocked · chan receive')
+    expect(intervalTooltip('worker', 'running', '', null, EN)).toBe('worker\nrunning')
+    expect(intervalTooltip('worker', 'blocked', 'chan receive', null, KO)).toBe('worker\n차단됨 · chan receive')
+  })
+  it('names what a blocked goroutine waits for', () => {
+    const jobs = { kind: 'channel', name: 'jobs' } as const
+    expect(intervalTooltip('worker', 'blocked', 'chan receive', jobs, EN)).toBe('worker\nblocked · chan receive · channel jobs')
+    expect(intervalTooltip('worker', 'blocked', '', { kind: 'mutex', name: 's.mu' }, KO)).toBe('worker\n차단됨 · 뮤텍스 s.mu')
+    expect(intervalTooltip('worker', 'blocked', 'sync', { kind: 'library', name: 'http.(*Client).Do' }, KO)).toBe(
+      'worker\n차단됨 · sync · http.(*Client).Do 내부',
+    )
+    expect(intervalTooltip('worker', 'running', '', jobs, EN)).toBe('worker\nrunning')
   })
 })
 
@@ -21,8 +30,15 @@ describe('nodeTooltip', () => {
 
 describe('edgeTooltip', () => {
   it('labels the category and marks it inferred, localized', () => {
-    expect(edgeTooltip('channel', 'producer', 'consumer', EN)).toBe('producer → consumer\nchannel (inferred)')
-    expect(edgeTooltip('mutex', 'a', 'b', KO)).toBe('a → b\n뮤텍스 (추정)')
+    expect(edgeTooltip('channel', [], 'producer', 'consumer', EN)).toBe('producer → consumer\nchannel (inferred)')
+    expect(edgeTooltip('mutex', [], 'a', 'b', KO)).toBe('a → b\n뮤텍스 (추정)')
+  })
+  it('names the objects instead when they are known, and not too many', () => {
+    const ch = (name: string) => ({ kind: 'channel', name }) as const
+    expect(edgeTooltip('mutex', [ch('jobs'), { kind: 'waitgroup', name: 'wg' }], 'a', 'b', EN)).toBe(
+      'a → b\nchannel jobs, WaitGroup wg (inferred)',
+    )
+    expect(edgeTooltip('channel', ['a', 'b', 'c', 'd'].map(ch), 'x', 'y', KO)).toBe('x → y\n채널 a, 채널 b, 채널 c, … (추정)')
   })
 })
 

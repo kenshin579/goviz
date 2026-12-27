@@ -45,7 +45,8 @@ func (t *stackTable) idBy(by int64, s exptrace.Stack) int {
 	return t.id(s)
 }
 
-// sites finds the innermost line of the traced program's own code in every stack.
+// sites marks the frames of the traced program's own code and finds the innermost
+// one in every stack.
 // siteOf maps a stack index to an index in sites, 0 when the stack has no such line.
 func (t *stackTable) sites() (sites []model.Frame, siteOf []int) {
 	std, known := stdRoot(t.stacks)
@@ -53,8 +54,11 @@ func (t *stackTable) sites() (sites []model.Frame, siteOf []int) {
 	siteOf = make([]int, len(t.stacks))
 	ids := map[model.Frame]int{}
 	for i, frames := range t.stacks {
+		for j, f := range frames {
+			frames[j].Own = isOwn(f, std, known)
+		}
 		for _, f := range frames {
-			if !isOwn(f, std, known) {
+			if !f.Own {
 				continue
 			}
 			id, ok := ids[f]

@@ -51,6 +51,7 @@ func TestSitesPicksInnermostOwnFrame(t *testing.T) {
 		[]model.Frame{frame("sync.(*WaitGroup).Go", "/go/src/sync/waitgroup.go"), run},
 	)
 	sites, of := tab.sites()
+	run.Own = true
 	if len(sites) != 2 || sites[1] != run {
 		t.Fatalf("sites = %+v, want an empty one and %+v", sites, run)
 	}

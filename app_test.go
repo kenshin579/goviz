@@ -103,4 +103,14 @@ func TestLoadSampleTraceInvariants(t *testing.T) {
 	if !hasMutexEdge {
 		t.Fatal("expected at least one mutex causal edge in the sample")
 	}
+	// The app brings the sample's source along, so its names do not depend on where it runs.
+	names := map[string]model.ObjectKind{}
+	for _, o := range sum.Objects {
+		names[o.Name] = o.Kind
+	}
+	for name, kind := range map[string]model.ObjectKind{"ch": model.ObjectChannel, "mu": model.ObjectMutex, "wg": model.ObjectWaitGroup} {
+		if names[name] != kind {
+			t.Errorf("no %s called %s in %+v", kind, name, sum.Objects)
+		}
+	}
 }
