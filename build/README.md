@@ -8,6 +8,18 @@ The structure is:
 * darwin - macOS specific files
 * windows - Windows specific files
 
+## Icon
+
+`appicon.svg` is the source of the app icon. After editing it, regenerate the other files from the repo root:
+
+```bash
+rsvg-convert -w 1024 -h 1024 build/appicon.svg -o build/appicon.png   # brew install librsvg
+rm build/windows/icon.ico && wails build -platform windows/amd64       # Wails recreates icon.ico only when it is missing
+```
+
+The macOS `.icns` is generated from `appicon.png` on every build. `frontend/src/assets/images/logo.svg` (start screen and
+README) is the same drawing without the outer margin, so update it by hand too.
+
 ## Mac
 
 The `darwin` directory holds files specific to Mac builds.
