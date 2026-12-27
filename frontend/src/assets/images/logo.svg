@@ -6,11 +6,24 @@
       <stop offset="0" stop-color="#26304d"/>
       <stop offset="1" stop-color="#0f1117"/>
     </linearGradient>
+    <!-- Each path is cut where the other one passes over it: green on the right half, blue on the left -->
+    <clipPath id="left"><rect width="512" height="1024"/></clipPath>
+    <clipPath id="right"><rect x="512" width="512" height="1024"/></clipPath>
+    <mask id="under-blue" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <path d="M236 682 C355 682 393 342 512 342 C631 342 669 682 788 682" fill="none" stroke="#000" stroke-width="136" clip-path="url(#right)"/>
+    </mask>
+    <mask id="under-green" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <path d="M236 342 C355 342 393 682 512 682 C631 682 669 342 788 342" fill="none" stroke="#000" stroke-width="136" clip-path="url(#left)"/>
+    </mask>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
   <rect x="106" y="106" width="812" height="812" rx="179" fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="12"/>
-  <path d="M690 345 A236 236 0 1 0 748 512" fill="none" stroke="#4fc06a" stroke-width="104" stroke-linecap="round"/>
-  <path d="M748 512 H540" stroke="#ffffff" stroke-width="104" stroke-linecap="round"/>
-  <circle cx="540" cy="512" r="27" fill="#26304d"/>
-  <circle cx="748" cy="512" r="27" fill="#26304d"/>
+  <g mask="url(#under-blue)">
+    <path d="M236 342 C355 342 393 682 512 682 C631 682 669 342 788 342" fill="none" stroke="#4fc06a" stroke-width="84" stroke-linecap="round"/>
+  </g>
+  <g mask="url(#under-green)">
+    <path d="M236 682 C355 682 393 342 512 342 C631 342 669 682 788 682" fill="none" stroke="#6fa0ff" stroke-width="84" stroke-linecap="round"/>
+  </g>
 </svg>
