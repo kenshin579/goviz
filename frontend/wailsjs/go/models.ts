@@ -1,3 +1,40 @@
+export namespace main {
+	
+	export class OpenedTrace {
+	    path: string;
+	    summary?: model.TraceSummary;
+	
+	    static createFrom(source: any = {}) {
+	        return new OpenedTrace(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.summary = this.convertValues(source["summary"], model.TraceSummary);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace model {
 	
 	export class CausalEdge {
@@ -109,6 +146,8 @@ export namespace model {
 	export class Goroutine {
 	    id: number;
 	    name: string;
+	    label?: string;
+	    nth?: number;
 	    parent?: number;
 	    createdAt: number;
 	    endedAt: number;
@@ -123,6 +162,8 @@ export namespace model {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.name = source["name"];
+	        this.label = source["label"];
+	        this.nth = source["nth"];
 	        this.parent = source["parent"];
 	        this.createdAt = source["createdAt"];
 	        this.endedAt = source["endedAt"];
@@ -170,6 +211,42 @@ export namespace model {
 	    }
 	}
 	
+	export class Run {
+	    name: string;
+	    goroutines: number[];
+	    start: number;
+	    end: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Run(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.goroutines = source["goroutines"];
+	        this.start = source["start"];
+	        this.end = source["end"];
+	    }
+	}
+	export class SourceFile {
+	    path: string;
+	    text: string;
+	    missing?: boolean;
+	    changed?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SourceFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.text = source["text"];
+	        this.missing = source["missing"];
+	        this.changed = source["changed"];
+	    }
+	}
 	export class SyncObject {
 	    kind: string;
 	    name: string;
@@ -215,6 +292,8 @@ export namespace model {
 	    events: Event[];
 	    sites: Frame[];
 	    objects?: SyncObject[];
+	    runs: Run[];
+	    files: SourceFile[];
 	
 	    static createFrom(source: any = {}) {
 	        return new TraceSummary(source);
@@ -232,6 +311,8 @@ export namespace model {
 	        this.events = this.convertValues(source["events"], Event);
 	        this.sites = this.convertValues(source["sites"], Frame);
 	        this.objects = this.convertValues(source["objects"], SyncObject);
+	        this.runs = this.convertValues(source["runs"], Run);
+	        this.files = this.convertValues(source["files"], SourceFile);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

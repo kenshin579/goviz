@@ -1,98 +1,199 @@
 import { describe, it, expect } from 'vitest'
 import { get } from 'svelte/store'
 import { createTraceStore } from './trace'
-import type { TraceSummary } from '../lib/types'
+import { EVENT_MS, TIME_MS, type Pace } from '../lib/playback'
+import { goroutine, handoff, MAIN_GO } from '../lib/testTrace'
 
-const summary: TraceSummary = {
-  startTime: 100,
-  endTime: 200,
-  goroutines: [{ id: 1, name: 'a', createdAt: 100, endedAt: 200, intervals: [] }],
-  edges: [],
+const opened = (summary = handoff()) => ({ path: '/tmp/trace.out', summary })
+
+function loaded(how?: { loop?: boolean; pace?: Pace }) {
+  const s = createTraceStore({ loop: () => how?.loop ?? false, pace: () => how?.pace ?? 'event' })
+  s.load(opened())
+  return s
 }
 
-describe('createTraceStore', () => {
-  it('starts empty', () => {
+// Two runs, the second one with a goroutine of the runtime next to it.
+function twoRuns() {
+  const sum = handoff()
+  sum.goroutines.push(goroutine(3, { label: 'TestB', intervals: [{ start: 150, end: 190, state: 'running' }] }))
+  sum.goroutines.push(goroutine(4, { name: 'runtime.bgsweep', intervals: [{ start: 150, end: 190, state: 'blocked' }] }))
+  sum.events!.push({ time: 185, kind: 'run', goId: 3, state: 'running', proc: 0 }, { time: 186, kind: 'block', goId: 4, state: 'blocked' })
+  sum.runs = [
+    { name: 'TestA', goroutines: [1, 2], start: 100, end: 180 },
+    { name: 'TestB', goroutines: [3], start: 180, end: 200 },
+  ]
+  return sum
+}
+
+describe('loading', () => {
+  it('starts empty, and nothing can be done then', () => {
     const s = createTraceStore()
+    s.setPlayhead(150)
+    s.seek(2)
+    s.nudge(1)
+    s.play()
+    s.advance(100)
     expect(get(s.summary)).toBeNull()
-  })
-
-  it('loadSummary sets the summary and resets the playhead to startTime', () => {
-    const s = createTraceStore()
-    s.loadSummary(summary)
-    expect(get(s.summary)).toEqual(summary)
-    expect(get(s.playhead)).toBe(100)
-  })
-
-  it('setPlayhead clamps to [startTime, endTime]', () => {
-    const s = createTraceStore()
-    s.loadSummary(summary)
-    s.setPlayhead(50)
-    expect(get(s.playhead)).toBe(100)
-    s.setPlayhead(999)
-    expect(get(s.playhead)).toBe(200)
-    s.setPlayhead(150)
-    expect(get(s.playhead)).toBe(150)
-  })
-
-  it('setPlayhead is a no-op when no summary is loaded', () => {
-    const s = createTraceStore()
-    s.setPlayhead(150)
+    expect(get(s.view)).toBeNull()
     expect(get(s.playhead)).toBe(0)
+    expect(get(s.step)).toBe(0)
+    expect(get(s.playing)).toBe(false)
+  })
+
+  it('shows the first run from its start', () => {
+    const s = loaded()
+    expect(get(s.path)).toBe('/tmp/trace.out')
+    expect(get(s.view)?.goroutines).toHaveLength(2)
+    expect(get(s.playhead)).toBe(100)
+    expect(get(s.step)).toBe(0)
+  })
+
+  it('starts over with the next trace', () => {
+    const s = createTraceStore()
+    s.load(opened(twoRuns()))
+    s.setRun(1)
+    s.seek(1)
+    s.setSelected(3)
+    s.play()
+    s.load(opened())
+    expect(get(s.runIndex)).toBe(0)
+    expect(get(s.step)).toBe(0)
+    expect(get(s.selectedId)).toBeNull()
+    expect(get(s.playing)).toBe(false)
+  })
+
+  it('never looks at a new trace with the old run', () => {
+    const s = createTraceStore()
+    s.load(opened(twoRuns()))
+    s.setRun(1)
+    const seen: string[] = []
+    s.view.subscribe((v) => seen.push(`${v?.startTime}-${v?.endTime}`))
+    s.load(opened(twoRuns()))
+    expect(new Set(seen)).toEqual(new Set(['180-200', '100-180']))
+  })
+
+  it('keeps everything where it is when the same trace comes with its source', () => {
+    const s = createTraceStore()
+    const without = twoRuns()
+    without.files = [{ path: '/app/main.go', text: '', missing: true }]
+    s.load(opened(without))
+    s.seek(4)
+    s.setSelected(2)
+    s.toggleGroup('worker')
+    s.refresh(opened(twoRuns()))
+    expect(get(s.code)?.files[0].text).toBe(MAIN_GO)
+    expect([get(s.step), get(s.selectedId), get(s.runIndex), get(s.collapsedGroups).size]).toEqual([4, 2, 0, 1])
   })
 })
 
-describe('createTraceStore playback', () => {
-  const summary = {
-    startTime: 0,
-    endTime: 1000,
-    goroutines: [{ id: 1, name: 'a', createdAt: 0, endedAt: 1000, intervals: [] }],
-    edges: [],
-  } as TraceSummary
-
-  it('defaults: not playing, speed 1, system hidden', () => {
+describe('runs', () => {
+  it('shows one at a time, from its start', () => {
     const s = createTraceStore()
-    expect(get(s.playing)).toBe(false)
-    expect(get(s.speed)).toBe(1)
-    expect(get(s.showSystem)).toBe(false)
-  })
-
-  it('toggle play requires a loaded summary', () => {
-    const s = createTraceStore()
+    s.load(opened(twoRuns()))
+    s.seek(3)
+    s.setSelected(2)
     s.play()
-    expect(get(s.playing)).toBe(false) // nothing loaded -> stays paused
-    s.loadSummary(summary)
-    s.play()
-    expect(get(s.playing)).toBe(true)
-    s.pause()
+    s.setRun(1)
+    expect(get(s.view)?.goroutines.map((g) => g.id)).toEqual([3])
+    expect(get(s.playhead)).toBe(180)
+    expect(get(s.selectedId)).toBeNull()
     expect(get(s.playing)).toBe(false)
   })
 
-  it('advance moves the playhead and auto-pauses at the end', () => {
+  it('has goroutines of the runtime on request, without new steps', () => {
     const s = createTraceStore()
-    s.loadSummary(summary)
-    s.play()
-    s.setSpeed(1)
-    s.advance(2000) // half of BASE_PLAY_MS(4000) at 1x -> ~500
-    expect(get(s.playhead)).toBeCloseTo(500)
-    expect(get(s.playing)).toBe(true)
-    s.advance(10000) // overshoot -> clamps to end and pauses
-    expect(get(s.playhead)).toBe(1000)
-    expect(get(s.playing)).toBe(false)
-  })
-
-  it('play() from the end restarts at startTime', () => {
-    const s = createTraceStore()
-    s.loadSummary(summary)
-    s.setPlayhead(1000) // at end
-    s.play()
-    expect(get(s.playhead)).toBe(0) // reset to start before playing
-    expect(get(s.playing)).toBe(true)
-  })
-
-  it('setShowSystem updates the flag', () => {
-    const s = createTraceStore()
+    s.load(opened(twoRuns()))
+    s.setRun(1)
+    const steps = get(s.track)?.steps.length
     s.setShowSystem(true)
-    expect(get(s.showSystem)).toBe(true)
+    expect(get(s.view)?.goroutines.map((g) => g.id)).toEqual([3, 4])
+    expect(get(s.track)?.steps.length).toBe(steps)
+  })
+})
+
+describe('moving', () => {
+  it('goes from event to event and stops at both ends', () => {
+    const s = loaded()
+    const steps = [1, 1, -1, -1, -1].map((n) => (s.nudge(n), get(s.step)))
+    expect(steps).toEqual([1, 2, 1, 0, 0])
+    s.seek(8)
+    s.nudge(1)
+    expect(get(s.position)).toBe(8) // the last event, not the end
+  })
+
+  it('comes to the event it is at from halfway to the next', () => {
+    const s = loaded()
+    s.seek(3.5)
+    s.nudge(-1)
+    expect(get(s.position)).toBe(2)
+    s.seek(3.5)
+    s.nudge(1)
+    expect(get(s.position)).toBe(4)
+  })
+
+  it('goes to a time, inside of the run', () => {
+    const s = loaded()
+    s.setPlayhead(125)
+    expect(get(s.playhead)).toBe(125)
+    expect(get(s.step)).toBe(3)
+    s.setPlayhead(9999)
+    expect(get(s.playhead)).toBe(200)
+    s.setPlayhead(5)
+    expect(get(s.playhead)).toBe(100)
+    s.seek(99)
+    expect(get(s.position)).toBe(9)
+    s.seek(-4)
+    expect(get(s.position)).toBe(0)
+  })
+
+  it('stops playback when someone steps or seeks', () => {
+    const s = loaded()
+    s.play()
+    s.nudge(1)
+    expect(get(s.playing)).toBe(false)
+  })
+})
+
+describe('playback', () => {
+  it('goes by events or by time', () => {
+    const byEvent = loaded()
+    byEvent.advance(EVENT_MS * 3)
+    expect(get(byEvent.step)).toBe(3)
+    byEvent.setSpeed(2)
+    byEvent.advance(EVENT_MS)
+    expect(get(byEvent.step)).toBe(5)
+
+    const byTime = loaded({ pace: 'time' })
+    byTime.advance(TIME_MS / 4)
+    expect(get(byTime.playhead)).toBeCloseTo(125)
+  })
+
+  it('stops at the end, and starts from the beginning after that', () => {
+    const s = loaded()
+    s.play()
+    s.advance(EVENT_MS * 100)
+    expect(get(s.playhead)).toBe(200)
+    expect(get(s.playing)).toBe(false)
+    s.toggle()
+    expect(get(s.position)).toBe(0)
+    expect(get(s.playing)).toBe(true)
+    s.toggle()
+    expect(get(s.playing)).toBe(false)
+  })
+
+  it('goes on from the last event, which is not the end', () => {
+    const s = loaded()
+    s.seek(8)
+    s.play()
+    expect(get(s.position)).toBe(8)
+  })
+
+  it('starts over by itself with loop', () => {
+    const s = loaded({ loop: true })
+    s.play()
+    s.advance(EVENT_MS * 100)
+    expect(get(s.position)).toBe(0)
+    expect(get(s.playing)).toBe(true)
   })
 
   it('play() is idempotent: calling it while already playing schedules one frame', () => {
@@ -106,8 +207,7 @@ describe('createTraceStore playback', () => {
     g.requestAnimationFrame = () => ++scheduled // do not invoke cb -> no real loop
     g.cancelAnimationFrame = () => {}
     try {
-      const s = createTraceStore()
-      s.loadSummary(summary)
+      const s = loaded()
       s.play()
       s.play() // second call must be ignored (already playing)
       expect(scheduled).toBe(1)
@@ -119,20 +219,10 @@ describe('createTraceStore playback', () => {
   })
 })
 
-describe('createTraceStore selection', () => {
-  it('defaults to no selection', () => {
+describe('selection', () => {
+  it('toggles the same id off and switches to a new one', () => {
     const s = createTraceStore()
     expect(get(s.selectedId)).toBeNull()
-  })
-  it('setSelected sets and clears the selection', () => {
-    const s = createTraceStore()
-    s.setSelected(7)
-    expect(get(s.selectedId)).toBe(7)
-    s.setSelected(null)
-    expect(get(s.selectedId)).toBeNull()
-  })
-  it('toggleSelected toggles the same id off and switches to a new one', () => {
-    const s = createTraceStore()
     s.toggleSelected(7)
     expect(get(s.selectedId)).toBe(7)
     s.toggleSelected(7) // same -> clear
@@ -145,19 +235,21 @@ describe('createTraceStore selection', () => {
 
 describe('collapsedGroups', () => {
   it('toggles a group key on and off', () => {
-    const store = createTraceStore()
-    expect(get(store.collapsedGroups).has('main.w')).toBe(false)
-    store.toggleGroup('main.w')
-    expect(get(store.collapsedGroups).has('main.w')).toBe(true)
-    store.toggleGroup('main.w')
-    expect(get(store.collapsedGroups).has('main.w')).toBe(false)
+    const s = createTraceStore()
+    s.toggleGroup('worker')
+    expect(get(s.collapsedGroups).has('worker')).toBe(true)
+    s.toggleGroup('worker')
+    expect(get(s.collapsedGroups).has('worker')).toBe(false)
   })
 
-  it('resets collapsed groups when a new trace loads', () => {
-    const store = createTraceStore()
-    store.toggleGroup('main.w')
-    expect(get(store.collapsedGroups).size).toBe(1)
-    store.loadSummary({ startTime: 0, endTime: 10, goroutines: [], edges: [] })
-    expect(get(store.collapsedGroups).size).toBe(0)
+  it('starts with only the big groups closed', () => {
+    const s = createTraceStore()
+    s.toggleGroup('worker')
+    const sum = handoff()
+    const many = Array.from({ length: 60 }, (_, i) => goroutine(10 + i, { label: 'many' }))
+    sum.goroutines.push(...many)
+    sum.runs![0].goroutines.push(...many.map((g) => g.id))
+    s.load(opened(sum))
+    expect([...get(s.collapsedGroups)]).toEqual(['many'])
   })
 })

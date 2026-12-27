@@ -17,6 +17,8 @@
   --bannerbd: #2b4270;
   --btn2: #2a2e38;
   --shade: rgba(5, 7, 12, 0.58);
+  --litat: rgba(91, 141, 239, 0.24);
+  --litby: rgba(76, 175, 80, 0.22);
 }
 [data-theme='light'] {
   --bg: #f5f6f8;
@@ -35,6 +37,7 @@
   --bannerbd: #b9cdf2;
   --btn2: #dde1e8;
   --shade: rgba(30, 38, 56, 0.4);
+  --litat: rgba(62, 111, 217, 0.24);
 }
 
 html,

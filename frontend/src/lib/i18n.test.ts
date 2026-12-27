@@ -20,8 +20,8 @@ describe('t', () => {
     expect(t('ko').tour).toHaveLength(4)
   })
   it('info interpolates counts and duration', () => {
-    expect(t('en').info(8, 10, '100.0')).toBe('8 goroutines · 10 edges · 100.0 ms')
-    expect(t('ko').info(8, 10, '100.0')).toBe('고루틴 8 · 엣지 10 · 100.0 ms')
+    expect(t('en').info(8, 1234, '12.4ms')).toBe('8 goroutines · 1,234 events · 12.4ms')
+    expect(t('ko').info(8, 1234, '12.4ms')).toBe('고루틴 8 · 사건 1,234 · 12.4ms')
   })
 })
 

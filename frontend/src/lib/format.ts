@@ -1,7 +1,18 @@
 // Pure display helpers shared by the layout and the canvas renderer.
 
-export function goroutineLabel(g: { id: number; name: string }): string {
-  return g.name !== '' ? g.name : `g${g.id}`
+// goroutineLabel is what to call a goroutine: "worker 2", or its ID when the trace says
+// nothing about it.
+export function goroutineLabel(g: { id: number; name: string; label?: string; nth?: number }): string {
+  const name = g.label || g.name
+  if (!name) return `g${g.id}`
+  return g.nth ? `${name} ${g.nth}` : name
+}
+
+// duration writes nanoseconds the way they are easiest to compare: 1,539µs, 12.4ms, 830ms.
+export function duration(ns: number): string {
+  const [value, unit] = ns < 1e7 ? [ns / 1e3, 'µs'] : [ns / 1e6, 'ms']
+  const digits = value > 0 && value < (unit === 'µs' ? 10 : 100) ? 1 : 0
+  return value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + unit
 }
 
 // effectiveEnd resolves the 0 "never ended" sentinel to the trace end time.
@@ -42,4 +53,9 @@ const TASK_PALETTE = ['#7a6bb0', '#5b8def', '#3a8a63', '#c08457', '#b05a8a', '#4
 
 export function taskColor(id: number): string {
   return TASK_PALETTE[id % TASK_PALETTE.length]
+}
+
+// labelsOf is the label of every goroutine of a trace by ID.
+export function labelsOf(goroutines: { id: number; name: string; label?: string; nth?: number }[]): Map<number, string> {
+  return new Map(goroutines.map((g) => [g.id, goroutineLabel(g)]))
 }

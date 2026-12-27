@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { goroutineLabel, effectiveEnd, stateColor, categoryColor, taskColor } from './format'
+import { duration, goroutineLabel, labelsOf, effectiveEnd, stateColor, categoryColor, taskColor } from './format'
 
 describe('goroutineLabel', () => {
   it('uses the name when present', () => {
@@ -7,6 +7,23 @@ describe('goroutineLabel', () => {
   })
   it('falls back to g<id> when the name is empty', () => {
     expect(goroutineLabel({ id: 7, name: '' })).toBe('g7')
+  })
+  it('prefers the label, with its number', () => {
+    expect(goroutineLabel({ id: 7, name: 'main.run.func1', label: 'worker', nth: 2 })).toBe('worker 2')
+    expect(goroutineLabel({ id: 7, name: 'main.run.func1', label: 'worker' })).toBe('worker')
+  })
+})
+
+describe('labelsOf', () => {
+  it('has a label for every ID', () => {
+    expect([...labelsOf([{ id: 7, name: '' }, { id: 9, name: 'f' }])]).toEqual([[7, 'g7'], [9, 'f']])
+  })
+})
+
+describe('duration', () => {
+  it('has a unit and digits that suit the length', () => {
+    expect([0, 400, 1234, 9990, 1539000, 9999999].map(duration)).toEqual(['0µs', '0.4µs', '1.2µs', '10.0µs', '1,539µs', '10,000µs'])
+    expect([1e7, 12.44e6, 830e6, 2.5e9].map(duration)).toEqual(['10.0ms', '12.4ms', '830ms', '2,500ms'])
   })
 })
 

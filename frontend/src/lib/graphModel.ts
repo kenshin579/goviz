@@ -49,3 +49,15 @@ export function buildGraphModel(goroutines: Goroutine[], edges: CausalEdge[]): G
   }
   return { nodes, links }
 }
+
+const EDGE = 14 // room for a circle at the border
+
+// keepInside moves nodes that ended up outside of the graph back to its border. right is
+// extra room there, for names.
+export function keepInside(nodes: GraphNode[], width: number, height: number, right = 0) {
+  for (const n of nodes) {
+    if (n.x == null || n.y == null) continue
+    n.x = Math.max(EDGE, Math.min(width - EDGE - right, n.x))
+    n.y = Math.max(EDGE, Math.min(height - EDGE, n.y))
+  }
+}

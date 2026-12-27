@@ -1,25 +1,30 @@
 <script lang="ts">
-  import { OpenTraceDialog, LoadSampleTrace } from '../wailsjs/go/main/App'
+  import { OpenTraceDialog, LoadSampleTrace, PickSourceFolder } from '../wailsjs/go/main/App'
+  import type { main } from '../wailsjs/go/models'
   import { traceStore } from './stores/trace'
   import { prefs } from './stores/prefs'
-  import type { TraceSummary } from './lib/types'
+  import type { OpenedTrace } from './lib/types'
   import TimelineCanvas from './components/TimelineCanvas.svelte'
-  import Controls from './components/Controls.svelte'
   import GraphCanvas from './components/GraphCanvas.svelte'
+  import CodePanel from './components/CodePanel.svelte'
+  import EventCaption from './components/EventCaption.svelte'
+  import Transport from './components/Transport.svelte'
   import Legend from './components/Legend.svelte'
   import EmptyState from './components/EmptyState.svelte'
   import SettingsPopup from './components/SettingsPopup.svelte'
   import GuideTour from './components/GuideTour.svelte'
   import CalloutChip from './components/CalloutChip.svelte'
+  import { duration } from './lib/format'
   import { withColorWords } from './lib/i18n'
 
-  const { summary, playing } = traceStore
+  const { summary, path, runIndex, view, track, playing } = traceStore
   const { dict, theme, sys, guide, onboarded, cb } = prefs
   let error = ''
   let loading = false
   let settingsOpen = false
   let tourOpen = false
   let calloutsOpen = false
+  let folderTried = false
   // The first-run tour always auto-plays on finish; a ?-triggered replay
   // captures the pre-tour playing state and restores it (the tour itself
   // pauses playback on mount).
@@ -28,24 +33,39 @@
   // Reflect theme on <html> so the CSS variable sets switch app-wide.
   $: if (typeof document !== 'undefined') document.documentElement.dataset.theme = $theme
   // prefs.sys is the persisted source of truth; traceStore mirrors it for the
-  // existing filter plumbing (both canvases read traceStore.showSystem).
+  // existing filter plumbing (both canvases draw traceStore.view).
   $: traceStore.setShowSystem($sys)
 
-  async function open() {
+  $: runs = $summary?.runs ?? []
+
+  // Gets a trace from the Go side and hands it to take, unless the user cancelled.
+  async function get(from: () => Promise<main.OpenedTrace>, take: (o: OpenedTrace) => void) {
     error = ''
     loading = true
     try {
-      const s = (await OpenTraceDialog()) as unknown as TraceSummary | null
-      if (s) {
-        traceStore.loadSummary(s)
-        onLoaded()
-      }
+      const o = (await from()) as unknown as OpenedTrace | null
+      if (o) take(o)
     } catch (e) {
       error = String(e)
     } finally {
       loading = false
     }
   }
+  function show(o: OpenedTrace) {
+    folderTried = false
+    traceStore.load(o)
+    onLoaded()
+  }
+  const open = () => get(OpenTraceDialog, show)
+  const openSample = () => get(LoadSampleTrace, show)
+  const pickFolder = () =>
+    get(
+      () => PickSourceFolder($path),
+      (o) => {
+        folderTried = true
+        traceStore.refresh(o)
+      },
+    )
 
   // First-run onboarding: shown once per install, in the configured guide style.
   // Inline hints render whenever the style is 'inline' (no flag involved).
@@ -57,7 +77,6 @@
       tourOpen = true
     } else if ($guide === 'callouts') {
       calloutsOpen = true
-      traceStore.play()
     } else traceStore.play()
   }
 
@@ -73,29 +92,19 @@
     traceStore.play()
   }
 
-  async function openSample() {
-    error = ''
-    loading = true
-    try {
-      const s = (await LoadSampleTrace()) as unknown as TraceSummary | null
-      if (s) {
-        traceStore.loadSummary(s)
-        onLoaded()
-      }
-    } catch (e) {
-      error = String(e)
-    } finally {
-      loading = false
-    }
-  }
-
   function onKeydown(e: KeyboardEvent) {
-    if (tourOpen || settingsOpen) return
-    if (e.code !== 'Space' || !$summary) return
-    // If a control (button/select/checkbox) is focused, let its native Space
-    // activation handle it — otherwise both fire and the toggle cancels out.
-    const tag = (e.target as HTMLElement).tagName
-    if (tag === 'BUTTON' || tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return
+    if (tourOpen || settingsOpen || !$summary || e.metaKey || e.ctrlKey || e.altKey) return
+    const target = e.target as HTMLElement
+    if (target.tagName === 'SELECT') return
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      // Also on the slider, which would move by a tenth of the trace.
+      e.preventDefault()
+      traceStore.nudge(e.key === 'ArrowRight' ? 1 : -1)
+      return
+    }
+    // If a button is focused, let its native Space activation handle it —
+    // otherwise both fire and the toggle cancels out.
+    if (e.code !== 'Space' || target.tagName === 'BUTTON') return
     e.preventDefault()
     traceStore.toggle()
   }
@@ -104,17 +113,21 @@
 <svelte:window on:keydown={onKeydown} />
 
 <main>
-  <header data-tour="header">
+  <header>
     <button class="open-btn" on:click={open} disabled={loading}>{$dict.openBtn}</button>
     {#if $summary}
-      <span class="info">
-        {$dict.info(
-          $summary.goroutines.length,
-          $summary.edges.length,
-          (($summary.endTime - $summary.startTime) / 1e6).toFixed(1),
-        )}
-      </span>
-      <Controls />
+      <b class="file" title={$path}>{$path ? $path.split(/[\\/]/).pop() : $dict.sample}</b>
+      {#if runs.length > 1}
+        <label class="pick">
+          {$dict.pickTest}
+          <select value={$runIndex} on:change={(e) => traceStore.setRun(Number(e.currentTarget.value))}>
+            {#each runs as run, i}<option value={i}>{run.name || $dict.otherCode}</option>{/each}
+          </select>
+        </label>
+      {/if}
+      {#if $view && $track}
+        <span class="info">{$dict.info($view.goroutines.length, $track.steps.length - 1, duration($view.endTime - $view.startTime))}</span>
+      {/if}
     {/if}
     <div class="header-right">
       <button class="round" title={$dict.settingsTip} on:click={() => (settingsOpen = !settingsOpen)}>⚙</button>
@@ -141,26 +154,45 @@
         <button class="banner-btn" on:click={dismissCallouts}>{$dict.gotIt}</button>
       </div>
     {/if}
-    <section class="timeline" data-tour="timeline">
-      {#if $guide === 'inline'}
-        <div class="strip sticky"><b>{$dict.tlStripT}</b>&nbsp;·&nbsp;{$dict.tlStripD}</div>
-      {/if}
-      <TimelineCanvas />
-      {#if calloutsOpen}
-        <CalloutChip n={1} title={$dict.chip1T} body={withColorWords($dict.chip1B, $dict, $cb)} pos="top:10px; right:14px" />
-        <CalloutChip n={2} title={$dict.chip2T} body={$dict.chip2B} pos="bottom:10px; left:130px" />
-      {/if}
-    </section>
-    <section class="graph" data-tour="graph">
-      {#if $guide === 'inline'}
-        <div class="strip"><b>{$dict.grStripT}</b>&nbsp;·&nbsp;{$dict.grStripD}</div>
-      {/if}
-      <GraphCanvas />
-      {#if calloutsOpen}
-        <CalloutChip n={3} title={$dict.chip3T} body={$dict.chip3B} pos="top:12px; left:14px" />
-        <CalloutChip n={4} title={$dict.chip4T} body={$dict.chip4B} pos="bottom:12px; right:14px" />
-      {/if}
-    </section>
+    <div class="body">
+      <div class="left">
+        <section class="timeline" data-tour="timeline">
+          {#if $guide === 'inline'}
+            <div class="strip sticky"><b>{$dict.tlStripT}</b>&nbsp;·&nbsp;{$dict.tlStripD}</div>
+          {/if}
+          <TimelineCanvas />
+          {#if calloutsOpen}
+            <CalloutChip n={1} title={$dict.chip1T} body={withColorWords($dict.chip1B, $dict, $cb)} pos="top:10px; right:14px" />
+          {/if}
+        </section>
+        <section class="graph" data-tour="graph">
+          {#if $guide === 'inline'}
+            <div class="strip"><b>{$dict.grStripT}</b>&nbsp;·&nbsp;{$dict.grStripD}</div>
+          {/if}
+          <GraphCanvas />
+          {#if calloutsOpen}
+            <CalloutChip n={2} title={$dict.chip2T} body={$dict.chip2B} pos="top:12px; left:14px" />
+            <CalloutChip n={4} title={$dict.chip4T} body={$dict.chip4B} pos="bottom:12px; left:14px" />
+          {/if}
+        </section>
+        <EventCaption />
+      </div>
+      <section class="side" data-tour="code">
+        {#if $guide === 'inline'}
+          <div class="strip"><b>{$dict.codeStripT}</b>&nbsp;·&nbsp;{$dict.codeStripD}</div>
+        {/if}
+        <div class="fill">
+          <CodePanel tried={folderTried} on:folder={pickFolder} />
+          {#if calloutsOpen}
+            <CalloutChip n={3} title={$dict.chip3T} body={$dict.chip3B} pos="bottom:12px; right:14px" />
+          {/if}
+        </div>
+      </section>
+    </div>
+    {#if $guide === 'inline'}
+      <div class="strip above"><b>{$dict.barStripT}</b>&nbsp;·&nbsp;{$dict.barStripD}</div>
+    {/if}
+    <Transport />
   {:else}
     <EmptyState loading={loading} on:sample={openSample} on:open={open} />
   {/if}
@@ -175,7 +207,7 @@
   header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
   .open-btn { background: var(--accent); color: white; border: 0; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
   .open-btn:disabled { opacity: 0.6; cursor: default; }
-  .info { font-size: 13px; color: var(--muted); }
+  .info { font-size: 13px; color: var(--muted); white-space: nowrap; }
   .error-banner {
     display: flex; align-items: center; gap: 10px;
     padding: 8px 14px; background: #3a2326; border-bottom: 1px solid #5e2f33;
@@ -186,6 +218,13 @@
     background: transparent; border: 0; color: #f0b7b3; cursor: pointer;
     font-size: 18px; line-height: 1; padding: 0 4px;
   }
+  .file { font: 600 12.5px ui-monospace, Menlo, monospace; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .pick select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; height: 28px; padding: 0 6px; max-width: 280px; cursor: pointer; }
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(330px, 34vw, 480px); }
+  .left { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); }
+  .fill { position: relative; flex: 1; min-height: 0; }
   .timeline { flex: 0 0 42%; overflow: auto; border-bottom: 1px solid var(--border); position: relative; }
   .graph { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
   .graph :global(.graph-wrap) { flex: 1; min-height: 0; }
@@ -198,4 +237,10 @@
   .strip { padding: 4px 14px; background: var(--panel2); border-bottom: 1px solid var(--border); font-size: 10.5px; letter-spacing: 0.6px; color: var(--muted); }
   .strip b { color: var(--text); font-weight: 600; }
   .sticky { position: sticky; top: 0; z-index: 5; }
+  .above { border-top: 1px solid var(--border); border-bottom: 0; }
+  @media (max-width: 900px) {
+    header { flex-wrap: wrap; }
+    .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.7fr) minmax(0, 1fr); }
+    .side { border-left: 0; border-top: 1px solid var(--border); }
+  }
 </style>

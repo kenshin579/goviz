@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupGoroutines } from './grouping'
+import { bigGroups, groupGoroutines } from './grouping'
 import type { Goroutine } from './types'
 
 function g(id: number, name: string): Goroutine {
@@ -33,5 +33,21 @@ describe('groupGoroutines', () => {
     expect(groups[0].members).toHaveLength(1)
     expect(groups[1].members).toHaveLength(1)
     expect(groups[0].key).not.toBe(groups[1].key)
+  })
+
+  it('goes by what goroutines are called, not by the function they began with', () => {
+    const [a, b, c] = [g(1, 'main.run.func1'), g(2, 'main.run.func1'), g(3, 'sync.(*WaitGroup).Go.func1')]
+    const groups = groupGoroutines([{ ...a, label: 'worker' }, { ...b, label: 'printer' }, { ...c, label: 'worker' }])
+    expect(groups.map((gr) => [gr.name, gr.members.map((m) => m.id)])).toEqual([
+      ['worker', [1, 3]],
+      ['printer', [2]],
+    ])
+  })
+})
+
+describe('bigGroups', () => {
+  it('has the groups with too many members to look at', () => {
+    const many = (n: number, name: string) => Array.from({ length: n }, (_, i) => g(i, name))
+    expect(bigGroups([...many(50, 'some'), ...many(51, 'many')])).toEqual(['many'])
   })
 })

@@ -17,9 +17,11 @@ func main() {
 
 	// Create application with options
 	err := wails.Run(&options.App{
-		Title:  "GoViz",
-		Width:  1280,
-		Height: 800,
+		Title:     "GoViz",
+		Width:     1280,
+		Height:    800,
+		MinWidth:  780,
+		MinHeight: 600,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

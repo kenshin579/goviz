@@ -35,7 +35,9 @@ export interface Task {
 
 export interface Goroutine {
   id: number
-  name: string
+  name: string // the function it began with, "" if unknown
+  label?: string // what to call it, see goroutineLabel
+  nth?: number // number among those with the same label
   createdAt: number
   endedAt: number
   intervals: Interval[]
@@ -53,13 +55,46 @@ export interface CausalEdge {
 
 export type EventKind = 'existing' | 'create' | 'block' | 'wake' | 'run' | 'yield' | 'end'
 
-// One change of one goroutine's state, in time order (only the fields used so far).
+export type Op =
+  | 'send' | 'receive' | 'select' | 'lock' | 'wait' | 'sleep' // what a goroutine waits to do
+  | 'close' | 'cancel' | 'unlock' | 'done' | 'signal' | 'timer' // what else can end that
+
+// One change of one goroutine's state, in time order. Numbers that are absent are unknown.
 export interface TraceEvent {
   time: number
   kind: EventKind
   goId: number
-  by?: number // the goroutine that woke goId
-  object?: number // index in TraceSummary.objects, absent when unknown
+  state?: IntervalState // from here on
+  proc?: number // the processor, -1 if none was involved
+  by?: number // the goroutine that created or woke goId
+  reason?: string // the runtime's word for a wait
+  site?: number // index in TraceSummary.sites: the line goId is at
+  bySite?: number // the line that created or woke it
+  object?: number // index in TraceSummary.objects: what goId waits for
+  op?: Op // what goId wants to do with it
+  byOp?: Op // what ended the wait
+}
+
+// A line of the traced program.
+export interface Frame {
+  func: string
+  file: string
+  line: number
+}
+
+export interface SourceFile {
+  path: string // as in Frame.file
+  text: string
+  missing?: boolean // not found on this computer
+  changed?: boolean // not what the program was built from
+}
+
+// A part of the trace to look at on its own: one test, or the whole program.
+export interface Run {
+  name: string // "" when the trace does not show main
+  goroutines: number[] // the one it began with comes first
+  start: number
+  end: number
 }
 
 export type ObjectKind = 'channel' | 'mutex' | 'waitgroup' | 'cond' | 'library'
@@ -79,4 +114,13 @@ export interface TraceSummary {
   tasks?: Task[]
   events?: TraceEvent[]
   objects?: TraceObject[] // objects[0] is empty
+  sites?: Frame[] // sites[0] is empty
+  files?: SourceFile[]
+  runs?: Run[]
+}
+
+// A loaded trace and the file it is from, "" for the sample.
+export interface OpenedTrace {
+  path: string
+  summary: TraceSummary
 }

@@ -1,29 +1,36 @@
 import type { Goroutine } from './types'
 
 export interface GoroutineGroup {
-  key: string // group identifier = shared start-function name; empty-name goroutines get a unique solo key
+  key: string // group identifier = shared label; goroutines without one get a unique solo key
   name: string // display name
   members: Goroutine[] // 1 = solo (no header); 2+ = a real group (header)
 }
 
-// groupGoroutines buckets goroutines that share a non-empty start function (name)
-// into one group, preserving first-appearance order; their members keep input
-// order. A goroutine with an empty name, or a name shared by no one else, becomes
-// a solo group (members.length === 1). Empty-name goroutines never merge: each
-// gets a unique key so they stay separate solo rows.
+// Groups with more members than this start out closed. Thousands of lanes help nobody.
+const MAX_OPEN = 50
+
+// groupGoroutines buckets goroutines that share a label into one group, preserving
+// first-appearance order; their members keep input order. A goroutine without a label, or
+// with one shared by no one else, becomes a solo group (members.length === 1). Goroutines
+// without a label never merge: each gets a unique key so they stay separate solo rows.
 export function groupGoroutines(goroutines: Goroutine[]): GoroutineGroup[] {
   const order: string[] = []
   const byKey = new Map<string, GoroutineGroup>()
   for (const g of goroutines) {
-    // Empty-name goroutines must not merge: give each a unique key.
-    const key = g.name === '' ? `g${g.id}` : g.name
+    const name = g.label || g.name
+    const key = name || `g${g.id}`
     let group = byKey.get(key)
     if (!group) {
-      group = { key, name: g.name, members: [] }
+      group = { key, name, members: [] }
       byKey.set(key, group)
       order.push(key)
     }
     group.members.push(g)
   }
   return order.map((k) => byKey.get(k)!)
+}
+
+// bigGroups lists the keys of the groups that start out closed.
+export function bigGroups(goroutines: Goroutine[]): string[] {
+  return groupGoroutines(goroutines).flatMap((g) => (g.members.length > MAX_OPEN ? g.key : []))
 }

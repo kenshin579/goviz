@@ -5,7 +5,6 @@
   import { groupGoroutines } from '../lib/grouping'
   import { layoutTaskTrack, type TaskBar } from '../lib/taskTrack'
   import { makeTimeScale } from '../lib/timeMap'
-  import { visibleGoroutines } from '../lib/filter'
   import { hitTimeline } from '../lib/hit'
   import { waitedFor } from '../lib/objects'
   import { intervalTooltip, regionTooltip, logTooltip, taskTooltip } from '../lib/tooltip'
@@ -13,7 +12,7 @@
   import { causalNeighbors } from '../lib/causalFocus'
   import { prefs } from '../stores/prefs'
 
-  const { summary, playhead, showSystem, selectedId, setPlayhead, collapsedGroups, toggleGroup } = traceStore
+  const { view, playhead, selectedId, setPlayhead, collapsedGroups, toggleGroup } = traceStore
   const { dict, palette } = prefs
 
   let container: HTMLDivElement
@@ -30,16 +29,15 @@
   let dragging = false
   let tip: { text: string; x: number; y: number } | null = null
 
-  $: visible = $summary ? visibleGoroutines($summary, $showSystem) : []
-  $: taskTrack = $summary
-    ? layoutTaskTrack($summary.tasks ?? [], {
-        width: cssWidth, gutter: GUTTER_W, startTime: $summary.startTime, endTime: $summary.endTime, taskRowH: TASK_ROW_H,
+  $: taskTrack = $view
+    ? layoutTaskTrack($view.tasks ?? [], {
+        width: cssWidth, gutter: GUTTER_W, startTime: $view.startTime, endTime: $view.endTime, taskRowH: TASK_ROW_H,
       })
     : { bars: [] as TaskBar[], height: 0 }
-  $: groups = visible.length ? groupGoroutines(visible) : []
-  $: rows = $summary
+  $: groups = groupGoroutines($view?.goroutines ?? [])
+  $: rows = $view
     ? layoutTimelineRows(
-        { ...$summary, goroutines: visible },
+        $view,
         groups,
         $collapsedGroups,
         { width: cssWidth, laneHeight: LANE_H, laneGap: LANE_GAP, gutter: GUTTER_W, regionRowH: REGION_ROW_H, topOffset: taskTrack.height, stateColor: (s) => $palette.state[s] ?? $palette.dim },
@@ -49,7 +47,7 @@
   $: headers = rows.filter((r) => r.kind === 'header') as Extract<TimelineRow, { kind: 'header' }>[]
   $: cssHeight = Math.max(400, rowsHeight(rows))
 
-  $: chain = $summary && $selectedId !== null ? causalNeighbors($summary.edges, $selectedId) : null
+  $: chain = $view && $selectedId !== null ? causalNeighbors($view.edges, $selectedId) : null
 
   $: void [$playhead, lanes, headers, cssWidth, cssHeight, $selectedId, taskTrack, $palette], draw()
 
@@ -167,8 +165,8 @@
     }
 
     // Playhead.
-    if ($summary && rows.length) {
-      const scale = makeTimeScale($summary.startTime, $summary.endTime, GUTTER_W, cssWidth)
+    if ($view && rows.length) {
+      const scale = makeTimeScale($view.startTime, $view.endTime, GUTTER_W, cssWidth)
       const x = scale.toPixel($playhead)
       const bottom = rowsHeight(rows)
       ctx.strokeStyle = $palette.accent
@@ -181,9 +179,9 @@
   }
 
   function timeAtClientX(clientX: number): number {
-    if (!$summary) return 0
+    if (!$view) return 0
     const rect = canvas.getBoundingClientRect()
-    const scale = makeTimeScale($summary.startTime, $summary.endTime, GUTTER_W, cssWidth)
+    const scale = makeTimeScale($view.startTime, $view.endTime, GUTTER_W, cssWidth)
     return scale.toTime(clientX - rect.left)
   }
 
@@ -216,7 +214,7 @@
     if (!h) {
       tip = null
     } else if (h.kind === 'interval') {
-      const object = $summary ? waitedFor($summary, h.lane.goroutineId, h.rect.start) : null
+      const object = $view ? waitedFor($view, h.lane.goroutineId, h.rect.start) : null
       tip = { text: intervalTooltip(h.lane.label, h.rect.state, h.rect.blockReason, object, $dict), x, y }
     } else if (h.kind === 'region') {
       tip = { text: regionTooltip(h.region.name, h.region.start, h.region.end), x, y }

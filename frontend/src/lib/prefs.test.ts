@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectLang, loadPrefs, savePref, effectiveLabels, KEYS } from './prefs'
+import { detectLang, loadPrefs, savePref, effectiveLabels, FEW_NODES, KEYS } from './prefs'
 
 function fakeStorage(init: Record<string, string> = {}) {
   const m = new Map(Object.entries(init))
@@ -25,27 +25,28 @@ describe('loadPrefs', () => {
     const p = loadPrefs(fakeStorage(), 'ko-KR')
     expect(p).toEqual({
       lang: 'ko', theme: 'dark', guide: 'tour',
-      loop: false, labels: null, cb: false, sys: false, onboarded: false,
+      loop: false, pace: 'event', labels: null, cb: false, sys: false, onboarded: false,
     })
   })
   it('reads stored values and validates enums', () => {
     const p = loadPrefs(
       fakeStorage({
         [KEYS.lang]: 'en', [KEYS.theme]: 'light', [KEYS.guide]: 'callouts',
-        [KEYS.loop]: 'true', [KEYS.labels]: 'false', [KEYS.cb]: 'true',
+        [KEYS.loop]: 'true', [KEYS.pace]: 'time', [KEYS.labels]: 'false', [KEYS.cb]: 'true',
         [KEYS.sys]: 'true', [KEYS.onboarded]: 'true',
       }),
       'ko',
     )
     expect(p).toEqual({
       lang: 'en', theme: 'light', guide: 'callouts',
-      loop: true, labels: false, cb: true, sys: true, onboarded: true,
+      loop: true, pace: 'time', labels: false, cb: true, sys: true, onboarded: true,
     })
   })
   it('falls back to defaults on garbage enum values and null storage', () => {
-    const p = loadPrefs(fakeStorage({ [KEYS.theme]: 'neon', [KEYS.guide]: 'xxl' }), 'en')
+    const p = loadPrefs(fakeStorage({ [KEYS.theme]: 'neon', [KEYS.guide]: 'xxl', [KEYS.pace]: 'slow' }), 'en')
     expect(p.theme).toBe('dark')
     expect(p.guide).toBe('tour')
+    expect(p.pace).toBe('event')
     expect(loadPrefs(null, 'en').lang).toBe('en')
   })
 })
@@ -66,5 +67,10 @@ describe('effectiveLabels', () => {
     expect(effectiveLabels(null, 'tour')).toBe(false)
     expect(effectiveLabels(true, 'tour')).toBe(true)
     expect(effectiveLabels(false, 'inline')).toBe(false)
+  })
+  it('shows them for few nodes whatever was chosen', () => {
+    expect(effectiveLabels(false, 'tour', FEW_NODES)).toBe(true)
+    expect(effectiveLabels(null, 'tour', FEW_NODES + 1)).toBe(false)
+    expect(effectiveLabels(true, 'tour', FEW_NODES + 1)).toBe(true)
   })
 })

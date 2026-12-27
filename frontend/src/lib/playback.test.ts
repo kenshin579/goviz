@@ -1,48 +1,39 @@
 import { describe, it, expect } from 'vitest'
-import { nextPlayhead, BASE_PLAY_MS } from './playback'
+import { advance, EVENT_MS, TIME_MS } from './playback'
+import { makeTrack, timeAt } from './steps'
+import { handoff } from './testTrace'
 
-describe('nextPlayhead', () => {
-  // span = 1000, base = 4000ms => 1x plays full span in 4000ms.
-  it('advances proportionally to elapsed real time at 1x', () => {
-    const r = nextPlayhead(0, BASE_PLAY_MS / 2, 1, 0, 1000)
-    expect(r.time).toBeCloseTo(500) // half the base time -> half the span
-    expect(r.atEnd).toBe(false)
+const t = makeTrack(handoff()) // 9 steps, time 100 to 200
+
+describe('advance by event', () => {
+  it('gives every event the same time, whatever it took', () => {
+    expect(advance(t, 0, EVENT_MS, 1, 'event')).toEqual({ position: 1, atEnd: false })
+    expect(advance(t, 7, EVENT_MS / 2, 1, 'event').position).toBe(7.5)
+    expect(advance(t, 0, EVENT_MS, 4, 'event').position).toBe(4)
   })
 
-  it('scales the advance by speed', () => {
-    const r = nextPlayhead(0, BASE_PLAY_MS / 2, 2, 0, 1000)
-    expect(r.time).toBeCloseTo(1000) // 2x -> full span in half the base time
-    expect(r.atEnd).toBe(true) // reached the end
-  })
-
-  it('clamps at endTime and reports atEnd', () => {
-    const r = nextPlayhead(900, BASE_PLAY_MS, 1, 0, 1000)
-    expect(r.time).toBe(1000)
-    expect(r.atEnd).toBe(true)
-  })
-
-  it('does not move on a zero-width trace', () => {
-    const r = nextPlayhead(500, 16, 1, 500, 500)
-    expect(r.time).toBe(500)
-    expect(r.atEnd).toBe(true) // already at (the only) end
-  })
-
-  it('respects a custom base duration', () => {
-    const r = nextPlayhead(0, 1000, 1, 0, 1000, 1000)
-    expect(r.time).toBeCloseTo(1000)
-    expect(r.atEnd).toBe(true)
+  it('stops at the end, or starts over', () => {
+    expect(advance(t, 8.5, EVENT_MS, 1, 'event')).toEqual({ position: 9, atEnd: true })
+    expect(advance(t, 8.5, EVENT_MS, 1, 'event', true)).toEqual({ position: 0, atEnd: false })
   })
 })
 
-describe('nextPlayhead loop', () => {
-  it('wraps past the end instead of clamping when loop is on', () => {
-    // span 100, at 1x over base 1000ms: 150ms from t=95 lands 10 units past end.
-    const r = nextPlayhead(95, 150, 1, 0, 100, 1000, true)
-    expect(r.atEnd).toBe(false)
-    expect(r.time).toBeCloseTo(10)
+describe('advance by time', () => {
+  it('goes through the run evenly', () => {
+    expect(timeAt(t, advance(t, 2, TIME_MS / 10, 1, 'time').position)).toBeCloseTo(120)
+    expect(timeAt(t, advance(t, 2, TIME_MS / 10, 2, 'time').position)).toBeCloseTo(130)
+    expect(advance(t, 0, TIME_MS, 1, 'time').atEnd).toBe(true)
   })
-  it('still clamps at the end when loop is off', () => {
-    const r = nextPlayhead(95, 150, 1, 0, 100, 1000, false)
-    expect(r).toEqual({ time: 100, atEnd: true })
+
+  it('gets past several steps at one time and never goes back', () => {
+    expect(advance(t, 0, 1, 1, 'time').position).toBeGreaterThan(1)
+    const still = makeTrack({ ...handoff(), endTime: 180 })
+    expect(advance(still, 8.5, 0, 1, 'time')).toMatchObject({ position: 9 })
+    expect(advance(t, 0.5, 0, 1, 'time').position).toBeGreaterThanOrEqual(0.5)
+  })
+
+  it('ends at once when the run took no time', () => {
+    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [], edges: [] })
+    expect(advance(none, 0, 16, 1, 'time')).toEqual({ position: 1, atEnd: true })
   })
 })
