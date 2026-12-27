@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { goroutineOf, laneCount, laneName, makeLanes, sentBack } from './lanes'
+import { goroutineOf, laneCount, laneName, makeLanes, objectLane, sentBack } from './lanes'
 import { makeTrack } from './steps'
 import { goroutine, handoff } from './testTrace'
 import type { TraceEvent, TraceObject, TraceSummary } from './types'
@@ -86,6 +86,11 @@ describe('makeLanes', () => {
 })
 
 describe('keys and names', () => {
+  it('tell the number of an object from its name', () => {
+    expect(objectLane({ kind: 'channel', name: 'reply #2' })).toEqual({ key: 'channel reply #2', kind: 'channel', name: 'reply', number: '#2' })
+    expect(objectLane({ kind: 'mutex', name: 's.mu' })).toEqual({ key: 'mutex s.mu', kind: 'mutex', name: 's.mu', number: '' })
+  })
+
   it('tell goroutines from objects', () => {
     expect([goroutineOf('g7'), goroutineOf('g70'), goroutineOf(''), goroutineOf('channel g7')]).toEqual([7, 70, null, null])
   })

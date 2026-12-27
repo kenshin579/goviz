@@ -234,6 +234,24 @@ describe('selection', () => {
   })
 })
 
+describe('the metro map', () => {
+  it('is there whenever the sequence is, and has its lanes', () => {
+    const s = createTraceStore()
+    expect(get(s.metro)).toBeNull()
+    s.load(opened())
+    expect([...get(s.metro)!.stops.keys()]).toEqual([...get(s.sequence)!.spans.keys()])
+    s.load(opened(twoRuns()))
+    s.setRun(1)
+    s.setShowSystem(true)
+    expect([...get(s.metro)!.colors.of.keys()]).toEqual([3]) // 4 is of the runtime
+    const crowd = handoff()
+    crowd.goroutines.push(...Array.from({ length: MAX_LANES }, (_, i) => goroutine(10 + i)))
+    crowd.runs![0].goroutines = crowd.goroutines.map((g) => g.id)
+    s.load(opened(crowd))
+    expect(get(s.metro)).toBeNull()
+  })
+})
+
 describe('the sequence', () => {
   it('is there with every trace that is not too crowded', () => {
     const s = createTraceStore()

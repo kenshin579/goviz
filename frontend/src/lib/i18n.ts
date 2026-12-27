@@ -65,6 +65,12 @@ export interface Dict {
   startsToWait: string
   neverWoke: string
   seqHow: string
+  cpu: string
+  atOnce: (n: number) => string // under the name of a place
+  forCore: string
+  unnamed: string
+  others: string // goroutines without a color of their own
+  metroHow: string
   fold: (funcs: number, lines: number) => string
   jump: (n: number) => string
   missingT: string
@@ -82,6 +88,8 @@ export interface Dict {
   card2Desc: string
   card3Title: string
   card3Desc: string
+  card4Title: string
+  card4Desc: string
   sampleBtn: string
   noTracePre: string
   noTracePost: string
@@ -90,6 +98,8 @@ export interface Dict {
   gotIt: string
   seqStripT: string
   seqStripD: string
+  mtStripT: string
+  mtStripD: string
   tlStripT: string
   tlStripD: string
   grStripT: string
@@ -156,8 +166,8 @@ const en: Dict = {
     woke: 'woke it',
     gives: 'interrupted',
   },
-  views: { sequence: ['Sequence', 'Who woke whom'], timeline: ['Timeline & graph', 'One row per goroutine'] },
-  crowded: 'There are too many goroutines here for a sequence.',
+  views: { sequence: ['Sequence', 'Who woke whom'], metro: ['Metro map', 'Where they queue'], timeline: ['Timeline & graph', 'One row per goroutine'] },
+  crowded: 'There are too many goroutines here for a sequence or a metro map.',
   focus: 'Focus',
   everyone: 'Everything',
   goroutines: 'Goroutines',
@@ -179,6 +189,12 @@ const en: Dict = {
   startsToWait: 'starts to wait',
   neverWoke: 'never woke',
   seqHow: 'Time runs down. An arrow points the way a value or a signal went.',
+  cpu: 'CPU',
+  atOnce: (n) => (n === 1 ? 'one at a time' : `up to ${n} at once`),
+  forCore: 'waiting for a core',
+  unnamed: 'name unknown',
+  others: 'others',
+  metroHow: 'Every line is a goroutine and time runs to the right. The band it is in tells whether it ran and what it waited for.',
   fold: (funcs, lines) => (funcs ? `${funcs} function${funcs === 1 ? '' : 's'} without events` : `${lines} lines`),
   jump: (n) => `Go to the next event of this line (${n} in all)`,
   missingT: 'Source not found',
@@ -193,10 +209,12 @@ const en: Dict = {
     'GoViz replays a standard Go execution trace one event at a time. A picture shows who waited and who woke whom, and the same lines light up in your source code beside it.',
   card1Title: '① Sequence',
   card1Desc: 'Goroutines and channels are vertical lines and time runs down. Follow the arrows to see where a value or a signal went.',
-  card2Title: '② Timeline & graph',
-  card2Desc: 'One lane per goroutine — {run} running, gray runnable, {blk} blocked. In the graph below a line lights up when one wakes another.',
-  card3Title: '③ Source code',
-  card3Desc: 'The line that woke and the line that was waiting light up together, with a note on who waits where.',
+  card2Title: '② Metro map',
+  card2Desc: 'Every goroutine is a line that moves between the CPU and what it waits for. Lines that pile up in a band show where they get stuck.',
+  card3Title: '③ Timeline & graph',
+  card3Desc: 'One lane per goroutine — {run} running, gray runnable, {blk} blocked. In the graph below a line lights up when one wakes another.',
+  card4Title: '④ Source code',
+  card4Desc: 'The line that woke and the line that was waiting light up together, with a note on who waits where.',
   sampleBtn: '▶  Explore a sample trace',
   noTracePre: 'No trace yet? Create one with',
   noTracePost: 'and open it here.',
@@ -205,6 +223,8 @@ const en: Dict = {
   gotIt: 'Got it — play the trace',
   seqStripT: 'SEQUENCE',
   seqStripD: 'time runs down · click an arrow to go to that event · click a name to focus on it · scroll to step',
+  mtStripT: 'METRO MAP',
+  mtStripD: 'time runs to the right · click a line or the name of a band to focus on it · click anywhere else to go to that moment · scroll to step',
   tlStripT: 'TIMELINE',
   tlStripD: 'one lane per goroutine · hover a bar to see why it blocked · drag to scrub',
   grStripT: 'LIVE GRAPH',
@@ -235,17 +255,22 @@ const en: Dict = {
   tour: (view) => [
     {
       title: 'Choose a picture',
-      body: 'The same trace in two ways. Sequence is for following who woke whom, step by step. Timeline & graph is for seeing at a glance when each goroutine worked and waited.',
+      body: 'The same trace in three ways. Sequence is for following who woke whom, step by step. The metro map is for finding what goroutines queue for. Timeline & graph is for seeing at a glance when each goroutine worked and waited.',
     },
     view === 'sequence'
       ? {
           title: 'Read the picture',
           body: 'Every vertical line is a goroutine or a channel, and time runs down. An arrow points the way a value or a signal went (inferred). Click a name to focus on it, or an arrow to go to that event.',
         }
-      : {
-          title: 'Read the picture',
-          body: 'Each row on top is one goroutine over time: {run} running, gray runnable (waiting for a CPU), {blk} blocked. Below, every circle is a goroutine right now, and a line lights up when one wakes another (inferred). Click a circle to focus on it.',
-        },
+      : view === 'metro'
+        ? {
+            title: 'Read the picture',
+            body: 'Every line is a goroutine, and time runs to the right. A band is a place where it can be: on the CPU, in the queue for one, or waiting for a channel or a lock. Many lines in one band mean a queue there. A dot marks who was woken (inferred). Click a line or the name of a band to focus on it.',
+          }
+        : {
+            title: 'Read the picture',
+            body: 'Each row on top is one goroutine over time: {run} running, gray runnable (waiting for a CPU), {blk} blocked. Below, every circle is a goroutine right now, and a line lights up when one wakes another (inferred). Click a circle to focus on it.',
+          },
     {
       title: 'The code at that moment',
       body: 'The line that woke and the line that was waiting light up together. Labels on the right say who waits there now. Click a line to go to its next event.',
@@ -299,8 +324,8 @@ const ko: Dict = {
     woke: '깨운 줄',
     gives: '끊긴 줄',
   },
-  views: { sequence: ['시퀀스', '누가 누구를 깨웠나'], timeline: ['타임라인·그래프', '고루틴마다 한 줄'] },
-  crowded: '고루틴이 너무 많아 시퀀스로는 그리지 못합니다.',
+  views: { sequence: ['시퀀스', '누가 누구를 깨웠나'], metro: ['노선도', '어디에 줄이 서나'], timeline: ['타임라인·그래프', '고루틴마다 한 줄'] },
+  crowded: '고루틴이 너무 많아 시퀀스와 노선도로는 그리지 못합니다.',
   focus: '강조',
   everyone: '전체',
   goroutines: '고루틴',
@@ -322,6 +347,12 @@ const ko: Dict = {
   startsToWait: '기다리기 시작',
   neverWoke: '끝까지 못 깨어남',
   seqHow: '아래로 갈수록 나중입니다. 화살표는 값이나 신호가 간 방향입니다.',
+  cpu: 'CPU',
+  atOnce: (n) => (n === 1 ? '한 번에 하나' : `한 번에 최대 ${n}개`),
+  forCore: '코어를 기다림',
+  unnamed: '이름 모름',
+  others: '그 밖',
+  metroHow: '선 하나가 고루틴이고 오른쪽으로 갈수록 나중입니다. 선이 지나는 띠가 그때 실행 중이었는지, 무엇을 기다렸는지 보여 줍니다.',
   fold: (funcs, lines) => (funcs ? `사건이 없는 함수 ${funcs}개` : `${lines}줄`),
   jump: (n) => `이 줄의 다음 사건으로 (모두 ${n}번)`,
   missingT: '소스를 찾지 못했습니다',
@@ -336,10 +367,12 @@ const ko: Dict = {
     'GoViz는 표준 Go 실행 트레이스를 사건 하나씩 재생합니다. 누가 기다리고 누가 깨웠는지 그림으로 보여 주고, 옆의 소스 코드에서 같은 줄이 켜집니다.',
   card1Title: '① 시퀀스',
   card1Desc: '고루틴과 채널이 세로줄이고 아래로 갈수록 나중입니다. 값이나 신호가 어디로 갔는지 화살표로 따라갑니다.',
-  card2Title: '② 타임라인·그래프',
-  card2Desc: '고루틴마다 한 줄 — {run}은 실행 중, 회색은 실행 대기, {blk}은 차단됨. 아래 그래프에서는 하나가 다른 하나를 깨울 때 선이 켜집니다.',
-  card3Title: '③ 소스 코드',
-  card3Desc: '깨운 줄과 기다리던 줄이 함께 켜지고, 누가 어느 줄에서 기다리는지 옆에 표시됩니다.',
+  card2Title: '② 노선도',
+  card2Desc: '고루틴이 선 하나이고, CPU와 기다리는 곳 사이를 오갑니다. 한 띠에 선이 쌓이면 그곳에서 막힌 것입니다.',
+  card3Title: '③ 타임라인·그래프',
+  card3Desc: '고루틴마다 한 줄 — {run}은 실행 중, 회색은 실행 대기, {blk}은 차단됨. 아래 그래프에서는 하나가 다른 하나를 깨울 때 선이 켜집니다.',
+  card4Title: '④ 소스 코드',
+  card4Desc: '깨운 줄과 기다리던 줄이 함께 켜지고, 누가 어느 줄에서 기다리는지 옆에 표시됩니다.',
   sampleBtn: '▶  샘플 트레이스 살펴보기',
   noTracePre: '아직 트레이스가 없나요?',
   noTracePost: '명령으로 만든 뒤 여기서 열어보세요.',
@@ -348,6 +381,8 @@ const ko: Dict = {
   gotIt: '확인했어요 — 재생 시작',
   seqStripT: '시퀀스',
   seqStripD: '아래로 갈수록 나중 · 화살표를 클릭하면 그 사건으로 · 이름을 클릭하면 그것만 강조 · 스크롤하면 사건 이동',
+  mtStripT: '노선도',
+  mtStripD: '오른쪽으로 갈수록 나중 · 선이나 띠 이름을 클릭하면 그것만 강조 · 다른 곳을 클릭하면 그 순간으로 · 스크롤하면 사건 이동',
   tlStripT: '타임라인',
   tlStripD: '고루틴마다 한 줄 · 막대에 호버하면 차단 이유 · 드래그로 탐색',
   grStripT: '라이브 그래프',
@@ -378,17 +413,22 @@ const ko: Dict = {
   tour: (view) => [
     {
       title: '그림 고르기',
-      body: '같은 기록을 두 가지로 봅니다. 누가 누구를 깨웠는지 순서대로 따라갈 때는 시퀀스, 고루틴마다 언제 일하고 기다렸는지 한눈에 볼 때는 타임라인·그래프입니다.',
+      body: '같은 기록을 세 가지로 봅니다. 누가 누구를 깨웠는지 순서대로 따라갈 때는 시퀀스, 어디에 줄이 서는지 찾을 때는 노선도, 고루틴마다 언제 일하고 기다렸는지 한눈에 볼 때는 타임라인·그래프입니다.',
     },
     view === 'sequence'
       ? {
           title: '그림 읽기',
           body: '세로줄 하나가 고루틴이나 채널이고, 아래로 갈수록 나중입니다. 화살표는 값이나 신호가 간 방향입니다(추정). 이름을 누르면 그것만 강조되고, 화살표를 누르면 그 사건으로 갑니다.',
         }
-      : {
-          title: '그림 읽기',
-          body: '위쪽 한 줄이 고루틴 하나입니다. {run}은 실행 중, 회색은 실행 대기(CPU 기다림), {blk}은 차단됨. 아래 원은 지금 시점의 고루틴이고, 하나가 다른 하나를 깨우면 선이 켜집니다(추정). 원을 누르면 그것만 강조됩니다.',
-        },
+      : view === 'metro'
+        ? {
+            title: '그림 읽기',
+            body: '선 하나가 고루틴이고 오른쪽으로 갈수록 나중입니다. 띠는 고루틴이 있는 곳입니다. CPU에서 실행 중이거나, 코어를 기다리거나, 채널이나 락을 기다립니다. 한 띠에 선이 많으면 그곳에 줄이 선 것입니다. 점은 깨어난 고루틴입니다(추정). 선이나 띠 이름을 누르면 그것만 강조됩니다.',
+          }
+        : {
+            title: '그림 읽기',
+            body: '위쪽 한 줄이 고루틴 하나입니다. {run}은 실행 중, 회색은 실행 대기(CPU 기다림), {blk}은 차단됨. 아래 원은 지금 시점의 고루틴이고, 하나가 다른 하나를 깨우면 선이 켜집니다(추정). 원을 누르면 그것만 강조됩니다.',
+          },
     {
       title: '같은 순간의 코드',
       body: '깨운 줄과 기다리던 줄이 함께 켜집니다. 오른쪽 이름은 지금 그 줄에서 기다리는 고루틴입니다. 줄을 누르면 그 줄의 다음 사건으로 갑니다.',

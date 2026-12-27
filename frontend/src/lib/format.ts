@@ -59,3 +59,10 @@ export function taskColor(id: number): string {
 export function labelsOf(goroutines: { id: number; name: string; label?: string; nth?: number }[]): Map<number, string> {
   return new Map(goroutines.map((g) => [g.id, goroutineLabel(g)]))
 }
+
+// cutText shortens a text until it fits. end stays: it is what tells the text from others.
+export function cutText(text: string, end: string, fits: (text: string) => boolean): string {
+  if (fits(text + end)) return text + end
+  while (text.length > 1 && !fits(`${text}…${end}`)) text = text.slice(0, -1)
+  return `${text}…${end}`
+}

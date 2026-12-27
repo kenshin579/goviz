@@ -1,8 +1,9 @@
-import type { IntervalState } from './format'
+import { stepsWithin, type Axis } from './axis'
+import { cutText, type IntervalState } from './format'
 import { makeLanes, sentBack, type Lanes } from './lanes'
 import { categoryOf, waitKind } from './objects'
-import type { Pace } from './playback'
-import { positionAt, stepAt, timeAt, type Step, type Track } from './steps'
+import { bring } from './reveal'
+import { positionAt, type Step, type Track } from './steps'
 import type { EdgeCategory, TraceEvent, TraceSummary } from './types'
 
 // Span is a time in which the state of a goroutine does not change, from one position on the
@@ -92,34 +93,9 @@ function spansOf(view: TraceSummary, track: Track, lanes: Lanes): Map<number, Sp
   return spans
 }
 
-// Axis is how far down a position is, in rows. By event every step has a row of its own. By
-// time the whole run is just as long, but the steps are where they happened.
-export type Axis = (position: number) => number
-
-export function axisOf(track: Track, pace: Pace): Axis {
-  const start = track.steps[0].time
-  const span = track.end - start
-  return pace === 'event' || span <= 0 ? (p) => p : (p) => ((timeAt(track, p) - start) / span) * track.steps.length
-}
-
-// lineAt is how far down the line for "now" is: right below the row of the current step, or
-// at the current time.
-export function lineAt(track: Track, position: number, pace: Pace): number {
-  if (position >= track.steps.length) return track.steps.length
-  return pace === 'event' ? stepAt(track, position) + 0.5 : axisOf(track, pace)(position)
-}
-
 export const HEAD = 46 // pixels, for the names of the lanes
 export const ROW = 28 // pixels
 const NOW = 0.66 // of the height below the names is for what has happened
-
-const SETTLE_MS = 60 // for about two thirds of the way
-
-// approach moves the line on towards where it belongs, by dtMs of real time.
-export function approach(line: number, target: number, dtMs: number): number {
-  const next = target + (line - target) * Math.exp(-dtMs / SETTLE_MS)
-  return Math.abs(target - next) < 0.01 ? target : next
-}
 
 const MIN_LANE = 64 // pixels
 const MAX_LANE = 190
@@ -150,22 +126,6 @@ export function layoutOf(lanes: number, room: { width: number; height: number },
     y: (row) => now + (row - line) * ROW,
     row: (y) => line + (y - now) / ROW,
   }
-}
-
-// stepsWithin is which steps are from row a to row b: from the first one until before the
-// second one.
-export function stepsWithin(count: number, axis: Axis, a: number, b: number): [number, number] {
-  const firstFrom = (row: number) => {
-    let lo = 0
-    let hi = count
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      if (axis(mid) < row) lo = mid + 1
-      else hi = mid
-    }
-    return lo
-  }
-  return [firstFrom(a), Math.max(firstFrom(a), firstFrom(b))]
 }
 
 // pathOf is the lanes an arrow or a line goes through. It turns back at an object that is not
@@ -226,12 +186,9 @@ export function revealAcross(lanes: number[], main: number, layout: Layout, left
   const ends = (of: number[]) => {
     const xs = of.map(layout.x)
     const beside = layout.lane * 0.75
-    return { from: Math.max(0, Math.min(...xs) - beside), to: Math.min(layout.width, Math.max(...xs) + beside) }
+    return { top: Math.max(0, Math.min(...xs) - beside), bottom: Math.min(layout.width, Math.max(...xs) + beside) }
   }
-  const all = ends(lanes)
-  const want = all.to - all.from <= width ? all : ends([main])
-  if (want.from >= left && want.to <= left + width) return null
-  return Math.min(Math.max(0, layout.width - width), Math.max(0, (want.from + want.to - width) / 2))
+  return bring(ends(lanes), ends([main]), left, width, layout.width)
 }
 
 // The slice of the i18n Dict that labels need.
@@ -278,11 +235,7 @@ function wait(e: TraceEvent, L: LabelCopy): string {
 // short enough for the first or the second line. What is too long is cut, but never the
 // number: it tells the lane from others.
 export function headerLines(name: string, number: string, fits: (text: string, line: 0 | 1) => boolean): [string, string] {
-  const cut = (text: string, line: 0 | 1, end = '') => {
-    if (fits(text + end, line)) return text + end
-    while (text.length > 1 && !fits(`${text}…${end}`, line)) text = text.slice(0, -1)
-    return `${text}…${end}`
-  }
+  const cut = (text: string, line: 0 | 1, end = '') => cutText(text, end, (t) => fits(t, line))
   if (fits(name, 0)) return [name, number]
   // "TestPool:23" and "p.results" break in front of what tells them from others, other names
   // at the last space or new word that fits.

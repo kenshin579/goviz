@@ -1,7 +1,7 @@
 import { goroutineLabel } from './format'
 import { orderLanes, type Link } from './laneOrder'
 import type { Track } from './steps'
-import type { ObjectKind, TraceEvent, TraceSummary } from './types'
+import type { ObjectKind, TraceEvent, TraceObject, TraceSummary } from './types'
 
 // A lane is a vertical line of the sequence view: a goroutine, or something goroutines wait
 // for.
@@ -27,6 +27,12 @@ export function goroutineOf(key: string): number | null {
   return /^g\d+$/.test(key) ? Number(key.slice(1)) : null
 }
 
+// objectLane is the lane of an object that does not share it.
+export function objectLane(o: TraceObject): Lane {
+  const [, name, number = ''] = /^(.*?)(?: (#\d+))?$/s.exec(o.name)!
+  return { key: `${o.kind} ${o.name}`, kind: o.kind, name, number }
+}
+
 // More objects than this that only differ in their number share a lane. A server makes a new
 // channel for every request.
 const FAMILY = 3
@@ -43,7 +49,7 @@ function objectLanes(events: TraceEvent[], sum: TraceSummary): ObjectLanes {
   for (const e of events) {
     const o = e.object ? sum.objects?.[e.object] : undefined
     if (!e.object || !o) continue
-    const [, name, number = ''] = /^(.*?)(?: (#\d+))?$/s.exec(o.name)!
+    const { name, number } = objectLane(o)
     const family = `${o.kind} ${name}`
     if (!families.has(family)) families.set(family, new Map())
     const numbers = families.get(family)!

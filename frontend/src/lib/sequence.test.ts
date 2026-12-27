@@ -1,9 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import { axisOf } from './axis'
 import { t } from './i18n'
-import {
-  HEAD, ROW, approach, axisOf, focusOn, headerLines, labelOf, layoutOf, lineAt, makeSequence, markAt, pathOf, revealAcross, spanAt, stepsWithin, touches,
-  type Mark,
-} from './sequence'
+import { HEAD, ROW, focusOn, headerLines, labelOf, layoutOf, makeSequence, markAt, pathOf, revealAcross, spanAt, touches, type Mark } from './sequence'
 import { makeTrack, type Step } from './steps'
 import { goroutine, handoff } from './testTrace'
 import type { TraceEvent, TraceSummary } from './types'
@@ -87,39 +85,6 @@ describe('makeSequence', () => {
   })
 })
 
-describe('the axis', () => {
-  it('has a row for every step, or goes by time and is as long', () => {
-    expect([0, 3.5, 9].map(byEvent)).toEqual([0, 3.5, 9])
-    const byTime = axisOf(track, 'time')
-    expect([0, 3, 9].map((p) => Math.round(byTime(p) * 100) / 100)).toEqual([0, 1.8, 9]) // step 3 is at 120
-  })
-
-  it('takes a run that took no time', () => {
-    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [], edges: [] })
-    expect(axisOf(none, 'time')(1)).toBe(1)
-  })
-
-  it('has the line for now below the current step, or at the current time', () => {
-    expect([0, 3, 3.9, 9].map((p) => lineAt(track, p, 'event'))).toEqual([0.5, 3.5, 3.5, 9])
-    expect(lineAt(track, 3, 'time')).toBeCloseTo(1.8)
-    expect(lineAt(track, 9, 'time')).toBe(9)
-  })
-})
-
-describe('approach', () => {
-  it('comes closer without going past it, and gets there', () => {
-    let line = 0
-    for (let ms = 0; ms < 600; ms += 16) {
-      const next = approach(line, 1, 16)
-      expect(next).toBeGreaterThanOrEqual(line)
-      expect(next).toBeLessThanOrEqual(1)
-      line = next
-    }
-    expect(line).toBe(1)
-    expect(approach(3, 1, 16)).toBeLessThan(3)
-  })
-})
-
 describe('layoutOf', () => {
   const room = { width: 800, height: 500 }
   it('shares the width, with wide lanes in the middle', () => {
@@ -144,15 +109,6 @@ describe('layoutOf', () => {
   })
   it('takes no lanes at all', () => {
     expect(layoutOf(0, room, 0).width).toBe(800)
-  })
-})
-
-describe('stepsWithin', () => {
-  it('is every step in a range of rows, also when they are uneven', () => {
-    expect(stepsWithin(9, byEvent, 2, 5)).toEqual([2, 5])
-    expect(stepsWithin(9, byEvent, -3, 99)).toEqual([0, 9])
-    expect(stepsWithin(9, byEvent, 20, 30)).toEqual([9, 9])
-    expect(stepsWithin(9, axisOf(track, 'time'), 1, 3)).toEqual([3, 5]) // at 120 and 130
   })
 })
 

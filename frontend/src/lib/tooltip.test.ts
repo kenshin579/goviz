@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { intervalTooltip, nodeTooltip, edgeTooltip, spanTooltip } from './tooltip'
+import { intervalTooltip, markTooltip, nodeTooltip, edgeTooltip, spanTooltip } from './tooltip'
 import { t } from './i18n'
 const EN = t('en')
 const KO = t('ko')
@@ -32,6 +32,25 @@ describe('spanTooltip', () => {
     const blocked = { state: 'blocked', event: { ...event, kind: 'block', reason: 'sync' } } as const
     expect(spanTooltip('worker', blocked, { kind: 'mutex', name: 'mu' }, 2_000_000, KO)).toMatch(/^worker\n차단됨 · sync · 뮤텍스 mu · /)
     expect(spanTooltip('worker', { state: 'blocked' }, null, 1500, EN)).toBe('worker\nblocked · 1.5µs')
+  })
+})
+
+describe('markTooltip', () => {
+  const nameOf = (id: number) => `g${id}`
+  const jobs = { kind: 'channel', name: 'jobs' } as const
+  const event = { time: 0, kind: 'wake', goId: 1, by: 2 } as const
+  const mark = { step: 0, category: 'channel' } as const
+  it('says who sent and who got it, whoever woke up', () => {
+    expect(markTooltip(event, { ...mark, kind: 'wake', from: 5, to: 6, woken: 6 }, jobs, nameOf, EN)).toBe('g2 → g1\nchannel jobs (inferred)')
+    expect(markTooltip(event, { ...mark, kind: 'wake', from: 6, to: 5, woken: 6 }, jobs, nameOf, EN)).toBe('g1 → g2\nchannel jobs (inferred)')
+  })
+  it('says who was woken when nobody did it', () => {
+    expect(markTooltip({ ...event, by: undefined }, { ...mark, kind: 'wake', to: 6, woken: 6, category: 'other' }, null, nameOf, EN)).toBe('→ g1\nother (inferred)')
+  })
+  it('says who waits for what, and who started whom', () => {
+    expect(markTooltip({ ...event, kind: 'block', reason: 'chan receive' }, { ...mark, kind: 'wait', from: 6 }, jobs, nameOf, EN)).toBe('g1\nblocked · chan receive · channel jobs')
+    expect(markTooltip({ ...event, kind: 'create' }, { ...mark, kind: 'start', from: 5, to: 6 }, null, nameOf, KO)).toBe('g2 → g1\n만듦')
+    expect(markTooltip({ ...event, kind: 'create', by: undefined }, { ...mark, kind: 'start', to: 6 }, null, nameOf, KO)).toBe('g1')
   })
 })
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { duration, goroutineLabel, labelsOf, effectiveEnd, stateColor, categoryColor, taskColor } from './format'
+import { cutText, duration, goroutineLabel, labelsOf, effectiveEnd, stateColor, categoryColor, taskColor } from './format'
 
 describe('goroutineLabel', () => {
   it('uses the name when present', () => {
@@ -17,6 +17,16 @@ describe('goroutineLabel', () => {
 describe('labelsOf', () => {
   it('has a label for every ID', () => {
     expect([...labelsOf([{ id: 7, name: '' }, { id: 9, name: 'f' }])]).toEqual([[7, 'g7'], [9, 'f']])
+  })
+})
+
+describe('cutText', () => {
+  const upTo = (n: number) => (s: string) => s.length <= n
+  it('shortens what is too long, but keeps the end', () => {
+    expect(cutText('worker', ' 12', upTo(9))).toBe('worker 12')
+    expect(cutText('worker', ' 12', upTo(8))).toBe('work… 12')
+    expect(cutText('worker', '', upTo(4))).toBe('wor…')
+    expect(cutText('worker', ' 12', upTo(1))).toBe('w… 12')
   })
 })
 

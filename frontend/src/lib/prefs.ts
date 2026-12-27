@@ -5,7 +5,8 @@ import type { Pace } from './playback'
 export type Lang = 'en' | 'ko'
 export type Theme = 'dark' | 'light'
 export type GuideVariant = 'tour' | 'callouts' | 'inline'
-export type ViewKind = 'sequence' | 'timeline'
+export const VIEWS = ['sequence', 'metro', 'timeline'] as const
+export type ViewKind = (typeof VIEWS)[number]
 
 export interface Prefs {
   lang: Lang
@@ -53,12 +54,13 @@ export function loadPrefs(storage: StorageLike | null, navLang?: string): Prefs 
   const lang = get(KEYS.lang)
   const theme = get(KEYS.theme)
   const guide = get(KEYS.guide)
+  const picture = get(KEYS.picture)
   const labels = get(KEYS.labels)
   return {
     lang: lang === 'en' || lang === 'ko' ? lang : detectLang(navLang),
     theme: theme === 'light' ? 'light' : 'dark',
     guide: guide === 'callouts' || guide === 'inline' ? guide : 'tour',
-    picture: get(KEYS.picture) === 'timeline' ? 'timeline' : 'sequence',
+    picture: VIEWS.find((v) => v === picture) ?? VIEWS[0],
     loop: bool(KEYS.loop),
     pace: get(KEYS.pace) === 'time' ? 'time' : 'event',
     labels: labels === null ? null : labels === 'true',

@@ -16,6 +16,9 @@
     { x: 184, spans: [[14, 38, 'blocked'], [38, 50, 'runnable'], [50, 88, 'running']] },
   ]
 
+  // Static preview of the metro map: two workers pile up at a lock while the third has it.
+  const LINES = ['M50 74H78C82 74 82 32 86 32H214', 'M50 85H96C100 85 100 21 104 21H168C172 21 172 53 176 53H188C192 53 192 74 196 74H214', 'M50 53H104C108 53 108 85 112 85H214']
+
   // Static preview-lane segments (percent widths), copied from the mockup.
   const LANES: { label: string; segs: { w: number; s: 'running' | 'runnable' | 'blocked' }[] }[] = [
     { label: 'main', segs: [{ w: 12, s: 'running' }, { w: 55, s: 'blocked' }, { w: 33, s: 'running' }] },
@@ -63,6 +66,17 @@
         <div class="card-desc">{$dict.card1Desc}</div>
       </div>
       <div class="card">
+        <svg viewBox="0 0 220 96" class="mini-map" aria-hidden="true">
+          {#each [[12, 28, $palette.category.mutex, 'mu'], [44, 18, $palette.state.runnable, $dict.states.runnable], [66, 28, $palette.state.running, $dict.cpu]] as [y, high, color, name]}
+            <rect x="0" {y} width="220" height={high} style="fill:{color};opacity:0.16" />
+            <text x="5" y={Number(y) + Number(high) / 2 + 3}>{name}</text>
+          {/each}
+          {#each LINES as d, i}<path {d} style="stroke:{$palette.lines[i]}" />{/each}
+        </svg>
+        <div class="card-title">{$dict.card2Title}</div>
+        <div class="card-desc">{$dict.card2Desc}</div>
+      </div>
+      <div class="card">
         <div class="mini-tl">
           {#each LANES as lane}
             <div class="mini-lane">
@@ -75,8 +89,8 @@
             </div>
           {/each}
         </div>
-        <div class="card-title">{$dict.card2Title}</div>
-        <div class="card-desc">{withColorWords($dict.card2Desc, $dict, $cb)}</div>
+        <div class="card-title">{$dict.card3Title}</div>
+        <div class="card-desc">{withColorWords($dict.card3Desc, $dict, $cb)}</div>
       </div>
       <div class="card">
         <div class="mini-code" aria-hidden="true">
@@ -84,8 +98,8 @@
             <div class="mini-row {line.lit ?? ''}"><i>{line.no}</i><span>{line.text}</span>{#if line.who}<b>{line.who}</b>{/if}</div>
           {/each}
         </div>
-        <div class="card-title">{$dict.card3Title}</div>
-        <div class="card-desc">{$dict.card3Desc}</div>
+        <div class="card-title">{$dict.card4Title}</div>
+        <div class="card-desc">{$dict.card4Desc}</div>
       </div>
     </div>
     <div class="actions">
@@ -103,18 +117,21 @@
 <style>
   .empty-rich { flex: 1; display: flex; word-break: keep-all; padding: 24px; overflow: auto; }
   /* margin:auto centers like align-items:center, but keeps the top reachable in a short window */
-  .col { margin: auto; max-width: 840px; display: flex; flex-direction: column; gap: 22px; text-align: left; }
+  .col { margin: auto; max-width: 1000px; display: flex; flex-direction: column; gap: 22px; text-align: left; }
   .logo { display: block; margin-bottom: 16px; }
   .title { font-size: 22px; font-weight: 600; color: var(--strong); }
   .desc { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.55; text-wrap: pretty; }
-  .cards { display: flex; gap: 14px; }
-  .card { flex: 1; min-width: 0; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .card { min-width: 0; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
   .mini-tl { height: 96px; display: flex; flex-direction: column; justify-content: center; gap: 9px; }
   .mini-lane { display: flex; align-items: center; gap: 6px; }
   .mini-label { flex: none; width: 52px; font-size: 10px; color: var(--muted); }
   .mini-bar { flex: 1; display: flex; height: 10px; border-radius: 2px; overflow: hidden; }
   .mini-seq { width: 100%; height: 96px; display: block; }
   .mini-seq text { font: 600 9px system-ui, sans-serif; text-anchor: middle; fill: var(--text); }
+  .mini-map { width: 100%; height: 96px; display: block; }
+  .mini-map text { font: 600 9px system-ui, sans-serif; fill: var(--text); }
+  .mini-map path { fill: none; stroke-width: 2.4; stroke-linecap: round; }
   .mini-code { height: 96px; display: flex; flex-direction: column; justify-content: center; font: 10px/17px ui-monospace, Menlo, monospace; color: var(--text); }
   .mini-row { display: flex; gap: 7px; padding: 0 5px; border-left: 2px solid transparent; white-space: pre; overflow: hidden; }
   .mini-row i { font-style: normal; color: var(--faint); }
@@ -128,7 +145,8 @@
   .secondary { background: transparent; color: var(--text); border: 1px solid var(--border); padding: 9px 16px; border-radius: 6px; cursor: pointer; font-size: 13.5px; }
   .hint { font-size: 12px; color: var(--faint); }
   code { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
-  @media (max-width: 760px) {
-    .cards { flex-direction: column; }
+  @media (max-width: 960px) {
+    /* below the buttons, which would be out of sight in a small window */
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); order: 1; }
   }
 </style>
