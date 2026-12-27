@@ -35,7 +35,7 @@ export interface Sequence extends Lanes {
 export function makeSequence(view: TraceSummary, track: Track): Sequence {
   const lanes = makeLanes(view, track)
   const marks = track.steps.map((s, k) => (s.event ? markOf(s.event, k, lanes, view) : null))
-  const stuck = track.steps.flatMap((s) => (s.event && s.forever ? (lanes.goroutine.get(s.event.goId) ?? []) : []))
+  const stuck = track.stuck.flatMap((id) => lanes.goroutine.get(id) ?? [])
   return { ...lanes, spans: spansOf(view, track, lanes), marks, stuck }
 }
 

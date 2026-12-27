@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { traceStore } from '../stores/trace'
   import { prefs } from '../stores/prefs'
   import { labelsOf } from '../lib/format'
@@ -37,7 +37,8 @@
   $: focus = $sequence ? focusOn($sequence, $selected) : null
   $: line = glide(target, axis)
   $: layout = layoutOf($sequence?.list.length ?? 0, { width, height }, line)
-  $: void [layout, left, $sequence, $step, focus, $dict, $palette], draw()
+  // Also axis: at the end the line stays where it is when the pace changes.
+  $: void [layout, axis, left, $sequence, $step, focus, $dict, $palette], draw()
   $: follow($step, $sequence, width)
   $: if (focus && width) show([focus.lane], focus.lane)
   $: if ($playing || $step >= 0) tip = null
@@ -68,9 +69,10 @@
     const mark = seq.marks[k]
     show([own, ...(mark ? pathOf(mark) : [])], own)
   }
-  function show(lanes: number[], main: number) {
-    const to = revealAcross(lanes, main, layout, box.scrollLeft, width)
-    if (to !== null) box.scrollTo({ left: to, behavior: calm || ($playing && $pace === 'time') ? 'auto' : 'smooth' })
+  async function show(lanes: number[], main: number) {
+    await tick() // a new picture may be wider, and before that there is no place to scroll to
+    const to = box && revealAcross(lanes, main, layout, box.scrollLeft, width)
+    if (typeof to === 'number') box.scrollTo({ left: to, behavior: calm || ($playing && $pace === 'time') ? 'auto' : 'smooth' })
   }
 
   const nameOf = (lane: Lane) => laneName(lane, $dict.collector)

@@ -79,6 +79,12 @@ describe('makeSequence', () => {
     const s = makeSequence(sum, makeTrack(sum))
     expect(s.stuck).toEqual([s.goroutine.get(1)])
   })
+
+  it('does not say that of goroutines of the runtime, which only wait for work', () => {
+    const idle = goroutine(9, { intervals: [{ start: 100, end: 200, state: 'blocked' }] })
+    const events: TraceEvent[] = [{ time: 100, kind: 'existing', goId: 9, state: 'blocked' }, ...trace.events!]
+    expect(makeSequence({ ...trace, goroutines: [...trace.goroutines, idle], events }, track).stuck).toEqual([])
+  })
 })
 
 describe('the axis', () => {
