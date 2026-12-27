@@ -6,8 +6,8 @@ const rect = (left: number, top: number, width: number, height: number) => ({
 })
 
 describe('TOUR_TARGETS', () => {
-  it('goes through the panels and ends at the transport bar', () => {
-    expect([...TOUR_TARGETS]).toEqual(['timeline', 'graph', 'code', 'transport'])
+  it('goes from choosing a view through the panels to the transport bar', () => {
+    expect([...TOUR_TARGETS]).toEqual(['views', 'picture', 'code', 'transport'])
   })
 })
 

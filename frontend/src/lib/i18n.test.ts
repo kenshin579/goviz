@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { TOUR_TARGETS } from './guide'
 import { t, withColorWords } from './i18n'
 
 describe('t', () => {
@@ -15,9 +16,13 @@ describe('t', () => {
         : [prefix.slice(0, -1)]
     expect(keysOf(t('ko')).sort()).toEqual(keysOf(t('en')).sort())
   })
-  it('both languages ship 4 tour steps', () => {
-    expect(t('en').tour).toHaveLength(4)
-    expect(t('ko').tour).toHaveLength(4)
+  it('has a tour step for every target, in both languages and for both views', () => {
+    for (const lang of ['en', 'ko'] as const) {
+      const [sequence, timeline] = [t(lang).tour('sequence'), t(lang).tour('timeline')]
+      expect(sequence).toHaveLength(TOUR_TARGETS.length)
+      expect(timeline).toHaveLength(TOUR_TARGETS.length)
+      expect(sequence.map((s, i) => s.body === timeline[i].body)).toEqual([true, false, true, true])
+    }
   })
   it('info interpolates counts and duration', () => {
     expect(t('en').info(8, 1234, '12.4ms')).toBe('8 goroutines · 1,234 events · 12.4ms')

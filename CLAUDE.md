@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`goviz` is a Wails v2 desktop app that visualizes Go concurrency. It parses a Go **execution trace** (the same data `go tool trace` consumes, produced by `runtime/trace`) into a normalized model and plays it back event by event: a goroutine timeline and a live, force-directed goroutine graph on the left, the program's source code on the right, all driven by a single shared position.
+`goviz` is a Wails v2 desktop app that visualizes Go concurrency. It parses a Go **execution trace** (the same data `go tool trace` consumes, produced by `runtime/trace`) into a normalized model and plays it back event by event. On the left is one of two views to choose from: a sequence of who woke whom, or a goroutine timeline with a live, force-directed graph. On the right is the program's source code. A single shared position drives all of them.
 
 Core constraint: **no runtime patching.** Unlike the project that inspired it (divan/gotrace, which patched the Go runtime and died from version churn), this tool only reads the official, stable Go 1.22+ trace format via `golang.org/x/exp/trace`.
 
@@ -51,7 +51,10 @@ trace.out → internal/load.Trace: parse.Parse → source.Fill (files) → runs.
 **Frontend split — this is the testing strategy, follow it:** all view *decisions* live in pure, Vitest-tested modules under `src/lib/`. Svelte components are thin: they wire the pure functions to a `<canvas>` or to HTML and are verified visually, not by unit tests. **When adding behavior, put the math in a `lib/` function with tests and keep the component a thin renderer.** `testTrace.ts` has a small trace for tests.
 - What is shown: `view` cuts the trace down to one run, `steps` makes the list of events to stop at (the *track*), `playback` moves along it, `ticks` puts it on the slider.
 - The code panel: `goLines` colors a file and finds its functions, `code` decides which lines are shown, lit and waited at, `reveal` where to scroll, `caption` says it in words.
-- The canvases: `timeMap` time↔pixel scale, `timelineLayout`, `activeAt` state-at-time + active-edges, `graphModel`, `hit` hit-testing, `tooltip` text, `format` labels/durations.
+- The sequence: `lanes` decides which goroutines and objects get a lane (more than three of one name share one), `laneOrder` their order (a deterministic search for short arrows), `sequence` everything else: spans and marks, where rows are, what is under the pointer, what stays bright, what labels say. `SequenceCanvas.svelte` only draws it.
+- Timeline and graph: `timeMap` time↔pixel scale, `timelineLayout`, `activeAt` state-at-time + active-edges, `graphModel`, `hit` hit-testing, `tooltip` text, `format` labels/durations.
+
+`ViewTabs.svelte` switches between the views; the choice is a preference (`picture`). `sequence` in the store is null when there would be more than `MAX_LANES` lanes, and then the timeline is shown whatever was chosen.
 
 `stores/trace.ts` is the single source of truth. **The position on the track is what everything follows from**; `playhead` (time) and `step` (event) are derived from it. Everything that draws uses `view`, not `summary`: that is one run, with or without the goroutines of the runtime.
 
@@ -71,6 +74,12 @@ trace.out → internal/load.Trace: parse.Parse → source.Fill (files) → runs.
 - **Go types bound to the frontend must not be called like JavaScript built-ins:** Wails puts them in a namespace where they hide the real ones, so it is `SyncObject`, not `Object`. A struct of another package goes into a field (`OpenedTrace.Summary`): Wails does not write out embedded ones.
 - **Tests are invariant-based, not golden:** goroutine scheduling is nondeterministic, so Go parser tests generate a trace in-process and assert structural invariants (e.g. "an unbuffered rendezvous always yields a `chan` Blocked interval and a Channel causal edge"), never exact event sequences. Keep new tests in this style.
 - **Go version:** the `go` directive is `1.26.4` (matches the dev toolchain; the pinned `golang.org/x/exp` requires ≥1.25); the trace format support is Go 1.22+ only (old-format traces are rejected by the reader).
+
+- **An arrow goes the way the value went, not from the waker to the woken:** when a receiver comes to a waiting sender, `by` is the receiver, and the arrow still starts at the sender (`sentBack` in `lanes.ts`). The dot says who woke. `caption` says it in the same direction.
+- **Selection is a lane key** (`g7`, or kind and name of an object), so a channel can be selected too. `selectedId` is only set for a goroutine. The key of an object has its name in it, so it can be gone after `refresh` with more source.
+- **Rows are positions on the track:** by event, step k is at row k and the line for now half a row below it. By time the picture is as long, but steps are where they happened. Everything goes through `axisOf`; do not compute a row from a step.
+- **In a Svelte 3 component**, a variable that a function called from `$:` sets is not seen by the order of the reactive statements. Return the value and assign it in the statement (`$: line = glide(…)`).
+- **Browsers:** the app runs in the WebKit of the installed macOS. No lookbehind in regular expressions, no `color-mix`, no `roundRect`.
 
 ## Workflow conventions
 

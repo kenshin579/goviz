@@ -75,6 +75,22 @@ describe('makeTrack', () => {
       { goId: 2, site: 9, from: 2, to: Infinity },
     ])
     expect(t.steps.map((s) => s.forever)).toEqual([false, false, true, true])
+    expect(t.stuck).toEqual([1, 2])
+  })
+
+  it('knows who still waits at the end, also when that began before the trace', () => {
+    const t = makeTrack(
+      run(
+        [
+          { time: 0, kind: 'existing', goId: 1, state: 'blocked' },
+          { time: 0, kind: 'existing', goId: 2, state: 'running' },
+          { time: 0, kind: 'existing', goId: 3, state: 'blocked' },
+          { time: 5, kind: 'wake', goId: 3 },
+        ],
+        [1, 2, 3],
+      ),
+    )
+    expect(t.stuck).toEqual([1])
   })
 
   it('tells a WaitGroup.Go that returned from a Done', () => {

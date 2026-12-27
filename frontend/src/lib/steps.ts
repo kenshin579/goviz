@@ -26,6 +26,7 @@ export interface Track {
   steps: Step[]
   end: number // time
   waits: Wait[]
+  stuck: number[] // the goroutines that still wait at the end, also those from before the trace
 }
 
 // makeTrack makes a step of every event of a run, but not of the noise: the goroutine it
@@ -81,7 +82,8 @@ export function makeTrack(run: TraceSummary): Track {
       waits.push(w)
     }
   }
-  return { steps, end: run.endTime, waits }
+  const waitsStill = (e: TraceEvent) => e.kind === 'block' || (e.kind === 'existing' && e.state === 'blocked')
+  return { steps, end: run.endTime, waits, stuck: [...last.values()].filter(waitsStill).map((e) => e.goId) }
 }
 
 const timeOf = (t: Track, k: number) => (k < t.steps.length ? t.steps[k].time : t.end)

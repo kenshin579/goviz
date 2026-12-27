@@ -2,7 +2,7 @@
 
 # GoViz
 
-A desktop tool for **seeing** Go concurrency. `goviz` reads a standard Go execution trace and plays it back event by event: a goroutine timeline, a live goroutine graph and **your own source code** next to them, all at the same moment. Step through it and see who waits at which line, and which line woke them.
+A desktop tool for **seeing** Go concurrency. `goviz` reads a standard Go execution trace and plays it back event by event: a picture of who waits and who wakes whom, with **your own source code** next to it, both at the same moment. Step through it and see who waits at which line, and which line woke them.
 
 It is built on the same official trace data that `go tool trace` consumes (produced by `runtime/trace`), so it works with any Go 1.22+ program **without patching the runtime**.
 
@@ -12,6 +12,7 @@ The inspiration, [divan/gotrace](https://github.com/divan/gotrace), made gorouti
 
 ## Features
 
+- **Sequence** — every goroutine, channel and lock is a vertical line, and time runs down. An arrow shows which way a value or a signal went, through the channel or lock in between, and a dot marks the goroutine it woke. Lanes are put in an order that keeps the arrows short. A goroutine that never woke ends in a red ✕, so a leak is hard to miss. Click an arrow to go to that event.
 - **Timeline** — one lane per goroutine; colored segments for running / runnable / blocked state; hover an interval to see its block reason and what it waited for, by the name your code gives it (e.g. `chan receive · channel jobs`).
 - **Live graph** — goroutines as nodes colored by their state *at the current playhead*, connected by inferred causal edges; edges light up when they fire near the playhead. Hover an edge to see which channels or locks it goes through.
 - **Source code** — the lines of the current event light up: the one that woke somebody in green, the one that was waiting in blue. Names at the right of a line are the goroutines that wait there now. Click a line to go to its next event. Functions in which nothing happened are folded.
@@ -19,19 +20,23 @@ The inspiration, [divan/gotrace](https://github.com/divan/gotrace), made gorouti
 - **Playback** — `←` and `→` go from event to event, Space plays. *By event* gives every event the same time, so that a microsecond with ten events in it can be followed; *Real time* shows how long things took. Speed 0.25×–4×.
 - **One test at a time** — a trace of `go test` is split into its tests; pick one at the top.
 - **Names you know** — goroutines are called by the function they run (`worker 2`), or by the line of a function literal (`run:17`), instead of by a number.
-- **Focus** — goroutines of the runtime and of libraries are hidden by default (toggle in the settings); click a goroutine to highlight it in both views.
+- **Focus** — goroutines of the runtime and of libraries are hidden by default (toggle in the settings); click the name of a goroutine or a channel, or pick it at the top, to see only what it had to do with.
 
 ### Start screen
 
 ![GoViz start screen — open a trace or explore a sample](docs/images/onboarding.png)
 
-Before a trace is loaded, GoViz explains its three panels and offers two ways in: **Explore a sample trace** runs a built-in workload so you can try the app immediately, or **Open trace… (.out)** loads a trace you produced with `go test -trace trace.out .`.
+Before a trace is loaded, GoViz explains its views and offers two ways in: **Explore a sample trace** runs a built-in workload so you can try the app immediately, or **Open trace… (.out)** loads a trace you produced with `go test -trace trace.out .`.
 
 ### A loaded trace
 
-![GoViz with a trace — timeline and graph on the left, source code on the right, playback at the bottom](docs/images/hybrid-view.png)
+![GoViz with a trace — the sequence on the left, source code on the right, playback at the bottom](docs/images/sequence.png)
 
-On the left the **timeline** has one lane per goroutine, with green / gray / red segments for running / runnable / blocked, grouped by what the goroutines are called (`worker ×3`) and annotated with user tasks and regions. Below it is the **live graph**: each goroutine is a node colored by its state *at the playhead*, and an edge lights up (blue = channel, orange = mutex) when one goroutine unblocks another. On the right is the **source code** with the lines of the current event, and between them the event in words. The bar at the bottom has a mark for every event, colored by what a wake-up went through.
+On the left is the **sequence**: green while a goroutine runs, gray while it waits for a processor, a dotted red line while it is blocked. An open circle is where it began to wait, a filled one is where somebody woke it. What is above the blue line has happened; what comes next is faint below it. On the right is the **source code** with the lines of the current event, and at the bottom left the event in words. The bar at the bottom has a mark for every event, colored by what a wake-up went through.
+
+![The same moment as a timeline and a graph](docs/images/hybrid-view.png)
+
+The other tab shows the same moment as a **timeline**, with one lane per goroutine, grouped by what the goroutines are called (`work ×3`) and annotated with user tasks and regions. Below it is the **live graph**: each goroutine is a node colored by its state *at the playhead*, and an edge lights up (blue = channel, orange = mutex) when one goroutine unblocks another. It is also the view for runs with more than about a hundred goroutines, which are too wide for a sequence.
 
 ## Honest limitations
 
@@ -98,4 +103,4 @@ See [CLAUDE.md](CLAUDE.md) for architecture details and contributor conventions.
 
 ## Status
 
-The timeline, the graph and the code panel work with any trace. Next are more ways to look at the same events besides the timeline and the graph, and a better view of traces with thousands of goroutines.
+The sequence, the timeline with the graph, and the code panel work with any trace. Next are more ways to look at the same events, and a better view of traces with hundreds of goroutines.

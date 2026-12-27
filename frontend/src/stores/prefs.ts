@@ -6,6 +6,7 @@ import {
   type Lang,
   type Theme,
   type GuideVariant,
+  type ViewKind,
   type PrefKey,
   type StorageLike,
 } from '../lib/prefs'
@@ -17,6 +18,7 @@ export interface PrefsStore {
   lang: Writable<Lang>
   theme: Writable<Theme>
   guide: Writable<GuideVariant>
+  picture: Writable<ViewKind>
   loop: Writable<boolean>
   pace: Writable<Pace>
   labels: Writable<boolean | null>
@@ -68,6 +70,7 @@ export function createPrefsStore(
     lang,
     theme,
     guide: persisted<GuideVariant>(KEYS.guide, p.guide),
+    picture: persisted<ViewKind>(KEYS.picture, p.picture),
     loop: persisted<boolean>(KEYS.loop, p.loop),
     pace: persisted<Pace>(KEYS.pace, p.pace),
     labels: persisted<boolean | null>(KEYS.labels, p.labels),

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { waitedFor, wokenThrough } from './objects'
-import type { TraceSummary } from './types'
+import { categoryOf, waitedFor, waitKind, wokenThrough } from './objects'
+import type { TraceEvent, TraceSummary } from './types'
 
 const jobs = { kind: 'channel', name: 'jobs' } as const
 const mu = { kind: 'mutex', name: 'mu' } as const
@@ -55,5 +55,27 @@ describe('wokenThrough', () => {
   it('is empty when nothing is known', () => {
     expect(wokenThrough(sum, [3], [1])).toEqual([])
     expect(wokenThrough(sum, [1], [2])).toEqual([])
+  })
+})
+
+describe('categoryOf', () => {
+  const of = (e: Partial<TraceEvent>) => categoryOf({ time: 0, kind: 'wake', goId: 1, ...e }, [...sum.objects!, { kind: 'waitgroup', name: 'wg' }])
+  it('goes by the object, whatever was done', () => {
+    expect([of({ object: 1 }), of({ object: 2 }), of({ object: 3, byOp: 'send' })]).toEqual(['channel', 'mutex', 'other'])
+  })
+  it('goes by what was done when there is no object', () => {
+    expect([of({ op: 'lock' }), of({ op: 'receive' }), of({ op: 'select', byOp: 'close' }), of({ byOp: 'send' })]).toEqual(['mutex', 'channel', 'channel', 'channel'])
+    expect([of({}), of({ op: 'select' }), of({ op: 'wait', byOp: 'done' }), of({ op: 'sleep', byOp: 'timer' })]).toEqual(['other', 'other', 'other', 'other'])
+  })
+})
+
+describe('waitKind', () => {
+  const of = (e: Partial<TraceEvent>) => waitKind({ time: 0, kind: 'block', goId: 1, ...e })
+  it('tells a Cond from a WaitGroup', () => {
+    expect(of({ op: 'wait', reason: 'sync.(*Cond).Wait' })).toBe('signal')
+    expect(of({ op: 'wait', reason: 'sync.WaitGroup.Wait' })).toBe('wait')
+  })
+  it('takes the word of the runtime for waits that no code asked for', () => {
+    expect([of({ op: 'send', reason: 'chan send' }), of({ reason: 'network' }), of({ reason: 'GC mark assist wait for work' }), of({})]).toEqual(['send', 'network', 'gc', ''])
   })
 })

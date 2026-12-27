@@ -1,3 +1,4 @@
+import { categoryOf } from './objects'
 import type { Pace } from './playback'
 import { positionAt, timeAt, type Track } from './steps'
 import type { EdgeCategory, TraceEvent, TraceObject } from './types'
@@ -43,8 +44,5 @@ export function ticks(t: Track, objects: TraceObject[], pace: Pace): Record<Tick
 }
 
 function tickOf(e: TraceEvent, objects: TraceObject[]): Tick {
-  if (e.kind !== 'wake') return 'rest'
-  const kind = e.object ? objects[e.object]?.kind : undefined
-  if (kind === 'channel' || (!kind && (e.op === 'send' || e.op === 'receive'))) return 'channel'
-  return kind === 'mutex' ? 'mutex' : 'other'
+  return e.kind === 'wake' ? categoryOf(e, objects) : 'rest'
 }

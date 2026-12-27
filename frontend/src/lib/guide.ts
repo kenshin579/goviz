@@ -1,7 +1,7 @@
 // Coachmark-tour geometry, ported from the design mockup's measure() logic.
 // Pure: GuideTour.svelte feeds it getBoundingClientRect + viewport numbers.
 
-export const TOUR_TARGETS = ['timeline', 'graph', 'code', 'transport'] as const
+export const TOUR_TARGETS = ['views', 'picture', 'code', 'transport'] as const
 export const POP_W = 330
 export const POP_H = 210
 const SPOT_PAD = 4

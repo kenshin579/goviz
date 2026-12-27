@@ -6,6 +6,8 @@
   import type { OpenedTrace } from './lib/types'
   import TimelineCanvas from './components/TimelineCanvas.svelte'
   import GraphCanvas from './components/GraphCanvas.svelte'
+  import SequenceCanvas from './components/SequenceCanvas.svelte'
+  import ViewTabs from './components/ViewTabs.svelte'
   import CodePanel from './components/CodePanel.svelte'
   import EventCaption from './components/EventCaption.svelte'
   import Transport from './components/Transport.svelte'
@@ -17,8 +19,8 @@
   import { duration } from './lib/format'
   import { withColorWords } from './lib/i18n'
 
-  const { summary, path, runIndex, view, track, playing } = traceStore
-  const { dict, theme, sys, guide, onboarded, cb } = prefs
+  const { summary, path, runIndex, view, track, playing, sequence } = traceStore
+  const { dict, theme, sys, guide, picture, onboarded, cb } = prefs
   let error = ''
   let loading = false
   let settingsOpen = false
@@ -37,6 +39,11 @@
   $: traceStore.setShowSystem($sys)
 
   $: runs = $summary?.runs ?? []
+  $: shown = $sequence ? $picture : ('timeline' as const)
+  $: note = (i: number) => {
+    const { title, body } = $dict.tour(shown)[i]
+    return { title: `${title}.`, body: withColorWords(body, $dict, $cb) }
+  }
 
   // Gets a trace from the Go side and hands it to take, unless the user cancelled.
   async function get(from: () => Promise<main.OpenedTrace>, take: (o: OpenedTrace) => void) {
@@ -95,6 +102,7 @@
   function onKeydown(e: KeyboardEvent) {
     if (tourOpen || settingsOpen || !$summary || e.metaKey || e.ctrlKey || e.altKey) return
     const target = e.target as HTMLElement
+    if (e.key === 'Escape') traceStore.select('')
     if (target.tagName === 'SELECT') return
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       // Also on the slider, which would move by a tenth of the trace.
@@ -156,25 +164,33 @@
     {/if}
     <div class="body">
       <div class="left">
-        <section class="timeline" data-tour="timeline">
-          {#if $guide === 'inline'}
-            <div class="strip sticky"><b>{$dict.tlStripT}</b>&nbsp;·&nbsp;{$dict.tlStripD}</div>
+        <ViewTabs view={shown} />
+        <div class="picture" data-tour="picture">
+          {#if shown === 'sequence'}
+            {#if $guide === 'inline'}
+              <div class="strip"><b>{$dict.seqStripT}</b>&nbsp;·&nbsp;{$dict.seqStripD}</div>
+            {/if}
+            <div class="fill"><SequenceCanvas /></div>
+          {:else}
+            <section class="timeline">
+              {#if $guide === 'inline'}
+                <div class="strip sticky"><b>{$dict.tlStripT}</b>&nbsp;·&nbsp;{$dict.tlStripD}</div>
+              {/if}
+              <TimelineCanvas />
+            </section>
+            <section class="graph">
+              {#if $guide === 'inline'}
+                <div class="strip"><b>{$dict.grStripT}</b>&nbsp;·&nbsp;{$dict.grStripD}</div>
+              {/if}
+              <GraphCanvas />
+            </section>
           {/if}
-          <TimelineCanvas />
           {#if calloutsOpen}
-            <CalloutChip n={1} title={$dict.chip1T} body={withColorWords($dict.chip1B, $dict, $cb)} pos="top:10px; right:14px" />
+            <CalloutChip n={1} {...note(0)} pos="top:10px; left:14px" />
+            <CalloutChip n={2} {...note(1)} pos="top:38%; right:14px" />
+            <CalloutChip n={4} {...note(3)} pos="bottom:12px; left:14px" />
           {/if}
-        </section>
-        <section class="graph" data-tour="graph">
-          {#if $guide === 'inline'}
-            <div class="strip"><b>{$dict.grStripT}</b>&nbsp;·&nbsp;{$dict.grStripD}</div>
-          {/if}
-          <GraphCanvas />
-          {#if calloutsOpen}
-            <CalloutChip n={2} title={$dict.chip2T} body={$dict.chip2B} pos="top:12px; left:14px" />
-            <CalloutChip n={4} title={$dict.chip4T} body={$dict.chip4B} pos="bottom:12px; left:14px" />
-          {/if}
-        </section>
+        </div>
         <EventCaption />
       </div>
       <section class="side" data-tour="code">
@@ -184,7 +200,7 @@
         <div class="fill">
           <CodePanel tried={folderTried} on:folder={pickFolder} />
           {#if calloutsOpen}
-            <CalloutChip n={3} title={$dict.chip3T} body={$dict.chip3B} pos="bottom:12px; right:14px" />
+            <CalloutChip n={3} {...note(2)} pos="bottom:12px; right:14px" />
           {/if}
         </div>
       </section>
@@ -196,9 +212,9 @@
   {:else}
     <EmptyState loading={loading} on:sample={openSample} on:open={open} />
   {/if}
-  {#if $summary}<Legend />{/if}
+  {#if $summary}<Legend view={shown} />{/if}
   {#if tourOpen}
-    <GuideTour on:done={finishTour} />
+    <GuideTour view={shown} on:done={finishTour} />
   {/if}
 </main>
 
@@ -225,6 +241,7 @@
   .left { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); }
   .fill { position: relative; flex: 1; min-height: 0; }
+  .picture { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
   .timeline { flex: 0 0 42%; overflow: auto; border-bottom: 1px solid var(--border); position: relative; }
   .graph { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
   .graph :global(.graph-wrap) { flex: 1; min-height: 0; }
@@ -240,7 +257,7 @@
   .above { border-top: 1px solid var(--border); border-bottom: 0; }
   @media (max-width: 900px) {
     header { flex-wrap: wrap; }
-    .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.7fr) minmax(0, 1fr); }
+    .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 2.4fr) minmax(0, 1fr); }
     .side { border-left: 0; border-top: 1px solid var(--border); }
   }
 </style>

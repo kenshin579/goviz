@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { intervalTooltip, nodeTooltip, edgeTooltip } from './tooltip'
+import { intervalTooltip, nodeTooltip, edgeTooltip, spanTooltip } from './tooltip'
 import { t } from './i18n'
 const EN = t('en')
 const KO = t('ko')
@@ -18,6 +18,20 @@ describe('intervalTooltip', () => {
       'worker\n차단됨 · sync · http.(*Client).Do 내부',
     )
     expect(intervalTooltip('worker', 'running', '', jobs, EN)).toBe('worker\nrunning')
+  })
+})
+
+describe('spanTooltip', () => {
+  const event = { time: 0, kind: 'run', goId: 1 } as const
+  it('says how long, and on which processor', () => {
+    expect(spanTooltip('worker', { state: 'running', event: { ...event, proc: 0 } }, null, 1500, EN)).toBe('worker\nrunning (P0) · 1.5µs')
+    expect(spanTooltip('worker', { state: 'runnable', event: { ...event, proc: 3 } }, null, 1500, EN)).toBe('worker\nrunnable · 1.5µs')
+    expect(spanTooltip('worker', { state: 'running', event: { ...event, proc: -1 } }, null, 1500, KO)).toBe('worker\n실행 중 · 1.5µs')
+  })
+  it('says what it waited for', () => {
+    const blocked = { state: 'blocked', event: { ...event, kind: 'block', reason: 'sync' } } as const
+    expect(spanTooltip('worker', blocked, { kind: 'mutex', name: 'mu' }, 2_000_000, KO)).toMatch(/^worker\n차단됨 · sync · 뮤텍스 mu · /)
+    expect(spanTooltip('worker', { state: 'blocked' }, null, 1500, EN)).toBe('worker\nblocked · 1.5µs')
   })
 })
 

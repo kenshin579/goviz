@@ -10,6 +10,12 @@
   // Disables both CTAs while App is already loading a trace.
   export let loading = false
 
+  // Static preview of the sequence: three lanes, with states from top to bottom in pixels.
+  const SEQ: { x: number; spans: [from: number, to: number, state: 'running' | 'runnable' | 'blocked'][] }[] = [
+    { x: 36, spans: [[14, 58, 'running'], [58, 88, 'blocked']] },
+    { x: 184, spans: [[14, 38, 'blocked'], [38, 50, 'runnable'], [50, 88, 'running']] },
+  ]
+
   // Static preview-lane segments (percent widths), copied from the mockup.
   const LANES: { label: string; segs: { w: number; s: 'running' | 'runnable' | 'blocked' }[] }[] = [
     { label: 'main', segs: [{ w: 12, s: 'running' }, { w: 55, s: 'blocked' }, { w: 33, s: 'running' }] },
@@ -36,6 +42,27 @@
     </div>
     <div class="cards">
       <div class="card">
+        <svg viewBox="0 0 220 96" class="mini-seq" aria-hidden="true">
+          <text x="36" y="8">produce</text><text x="110" y="8" style="fill:{$palette.categoryText.channel}">jobs</text><text x="184" y="8">worker</text>
+          <rect x="104" y="14" width="12" height="74" style="fill:{$palette.category.channel};opacity:0.2" />
+          {#each SEQ as lane}
+            {#each lane.spans as [from, to, state]}
+              {#if state === 'blocked'}
+                <line x1={lane.x} x2={lane.x} y1={from} y2={to} stroke-dasharray="2 4" style="stroke:{$palette.state.blocked};stroke-width:2" />
+              {:else}
+                <rect x={lane.x - (state === 'running' ? 4.5 : 2.5)} y={from} width={state === 'running' ? 9 : 5} height={to - from} style="fill:{$palette.state[state]}" />
+              {/if}
+            {/each}
+          {/each}
+          <path d="M36 38H174" style="stroke:{$palette.category.channel};stroke-width:2.4" />
+          <path d="M184 38l-10-5v10z" style="fill:{$palette.category.channel}" />
+          <path d="M36 58H106" style="stroke:{$palette.muted};stroke-width:1.2" />
+          <circle cx="110" cy="58" r="4" style="fill:var(--panel2);stroke:{$palette.muted};stroke-width:1.4" />
+        </svg>
+        <div class="card-title">{$dict.card1Title}</div>
+        <div class="card-desc">{$dict.card1Desc}</div>
+      </div>
+      <div class="card">
         <div class="mini-tl">
           {#each LANES as lane}
             <div class="mini-lane">
@@ -48,21 +75,8 @@
             </div>
           {/each}
         </div>
-        <div class="card-title">{$dict.card1Title}</div>
-        <div class="card-desc">{withColorWords($dict.card1Desc, $dict, $cb)}</div>
-      </div>
-      <div class="card">
-        <svg viewBox="0 0 220 96" class="mini-graph">
-          <line x1="60" y1="30" x2="130" y2="55" style="stroke:{$palette.category.channel};stroke-width:2" />
-          <line x1="130" y1="55" x2="180" y2="26" style="stroke:{$palette.dim};stroke-width:1.5" />
-          <line x1="130" y1="55" x2="95" y2="75" style="stroke:{$palette.category.mutex};stroke-width:2" />
-          <circle cx="60" cy="30" r="8" style="fill:{$palette.state.running}" />
-          <circle cx="130" cy="55" r="8" style="fill:{$palette.state.blocked}" />
-          <circle cx="180" cy="26" r="8" style="fill:{$palette.state.runnable}" />
-          <circle cx="95" cy="75" r="8" style="fill:{$palette.dim}" />
-        </svg>
         <div class="card-title">{$dict.card2Title}</div>
-        <div class="card-desc">{$dict.card2Desc}</div>
+        <div class="card-desc">{withColorWords($dict.card2Desc, $dict, $cb)}</div>
       </div>
       <div class="card">
         <div class="mini-code" aria-hidden="true">
@@ -99,7 +113,8 @@
   .mini-lane { display: flex; align-items: center; gap: 6px; }
   .mini-label { flex: none; width: 52px; font-size: 10px; color: var(--muted); }
   .mini-bar { flex: 1; display: flex; height: 10px; border-radius: 2px; overflow: hidden; }
-  .mini-graph { width: 100%; height: 96px; display: block; }
+  .mini-seq { width: 100%; height: 96px; display: block; }
+  .mini-seq text { font: 600 9px system-ui, sans-serif; text-anchor: middle; fill: var(--text); }
   .mini-code { height: 96px; display: flex; flex-direction: column; justify-content: center; font: 10px/17px ui-monospace, Menlo, monospace; color: var(--text); }
   .mini-row { display: flex; gap: 7px; padding: 0 5px; border-left: 2px solid transparent; white-space: pre; overflow: hidden; }
   .mini-row i { font-style: normal; color: var(--faint); }

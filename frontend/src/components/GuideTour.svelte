@@ -4,6 +4,9 @@
   import { traceStore } from '../stores/trace'
   import { placeTour, TOUR_TARGETS, POP_W, type TourPlacement } from '../lib/guide'
   import { withColorWords } from '../lib/i18n'
+  import type { ViewKind } from '../lib/prefs'
+
+  export let view: ViewKind
 
   const { dict, cb } = prefs
   const dispatch = createEventDispatcher<{ done: void }>()
@@ -45,7 +48,7 @@
     return () => window.removeEventListener('resize', onResize)
   })
 
-  $: ts = $dict.tour[step - 1]
+  $: ts = $dict.tour(view)[step - 1]
 </script>
 
 {#if placement}
