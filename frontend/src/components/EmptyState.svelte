@@ -2,6 +2,7 @@
   import { createEventDispatcher } from 'svelte'
   import { prefs } from '../stores/prefs'
   import { withColorWords } from '../lib/i18n'
+  import logo from '../assets/images/logo.svg'
 
   const { dict, palette, cb } = prefs
   const dispatch = createEventDispatcher<{ sample: void; open: void }>()
@@ -20,6 +21,7 @@
 <div class="empty-rich">
   <div class="col">
     <div>
+      <img class="logo" src={logo} alt="GoViz" width="64" height="64" />
       <div class="title">{$dict.emptyTitle}</div>
       <div class="desc">{$dict.emptyDesc}</div>
     </div>
@@ -67,8 +69,10 @@
 </div>
 
 <style>
-  .empty-rich { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; overflow: auto; }
-  .col { max-width: 660px; display: flex; flex-direction: column; gap: 22px; text-align: left; }
+  .empty-rich { flex: 1; display: flex; padding: 24px; overflow: auto; }
+  /* margin:auto centers like align-items:center, but keeps the top reachable in a short window */
+  .col { margin: auto; max-width: 660px; display: flex; flex-direction: column; gap: 22px; text-align: left; }
+  .logo { display: block; margin-bottom: 16px; }
   .title { font-size: 22px; font-weight: 600; color: var(--strong); }
   .desc { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.55; text-wrap: pretty; }
   .cards { display: flex; gap: 14px; }

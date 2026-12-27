@@ -1,3 +1,5 @@
+<img src="frontend/src/assets/images/logo.svg" alt="" width="96" height="96">
+
 # GoViz
 
 A desktop tool for **seeing** Go concurrency. `goviz` reads a standard Go execution trace and renders it as a **hybrid view**: a goroutine timeline on top and a live, force-directed goroutine graph below — both driven by a single, scrubbable playhead. Press play and watch goroutines run, block, and unblock each other over time.

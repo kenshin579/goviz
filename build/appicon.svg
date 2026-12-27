@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Source of appicon.png. The 824px rounded square inside a 1024px canvas is the
+       macOS icon grid; other sizes get shrunk onto a gray plate on macOS 26. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#26304d"/>
+      <stop offset="1" stop-color="#0f1117"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- A "G" drawn as the route of a goroutine, ending in a channel between two ends -->
+  <path d="M690 345 A236 236 0 1 0 748 512" fill="none" stroke="#4fc06a" stroke-width="104" stroke-linecap="round"/>
+  <path d="M748 512 H540" stroke="#ffffff" stroke-width="104" stroke-linecap="round"/>
+  <circle cx="540" cy="512" r="27" fill="#26304d"/>
+  <circle cx="748" cy="512" r="27" fill="#26304d"/>
+</svg>
