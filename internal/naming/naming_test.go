@@ -938,6 +938,27 @@ func TestSourceGotShorter(t *testing.T) {
 	}
 }
 
+// Files for other systems declare the same functions again. Which one was built is known
+// of the file the trace has lines of.
+func TestOneFunctionInTwoFiles(t *testing.T) {
+	at := model.Frame{Func: "main.Open", File: "/app/open_linux.go", Line: 7, Own: true}
+	sum := &model.TraceSummary{
+		Sites:  []model.Frame{{}, at},
+		Stacks: [][]model.Frame{nil, {{Func: "runtime.chanrecv1"}, at}},
+		Events: []model.Event{{Kind: model.EventExisting, GoID: 1, State: model.StateBlocked, Site: 1, Stack: 1}},
+	}
+	naming.Name(sum, func(string) map[string][]byte {
+		return map[string][]byte{
+			"open_darwin.go": []byte("package main\n\nfunc Open() { t := newTerm(); t.handle = 1 }\n"),
+			"open_linux.go":  []byte("package main\n\ntype term struct{ ready chan int; handle int }\n\nfunc Open() {\n\tt := newTerm()\n\t<-t.ready\n}\n"),
+			"term.go":        []byte("package main\n\nfunc newTerm() *term { return &term{ready: make(chan int)} }\n\nfunc main() { Open() }\n"),
+		}
+	})
+	if o := sum.Objects; len(o) != 2 || o[1].Name != "t.ready" {
+		t.Errorf("got %+v", o)
+	}
+}
+
 func TestNoNamesWithoutTheRightSource(t *testing.T) {
 	for name, src := range map[string]naming.Source{
 		"no source": func(string) map[string][]byte { return nil },

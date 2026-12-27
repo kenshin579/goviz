@@ -136,6 +136,9 @@ func (c *code) callers(fn *function) (calls []*ast.CallExpr, bound []*ast.Select
 	}
 	name := fn.node.(*ast.FuncDecl).Name
 	f := c.info.Defs[name]
+	if f == nil { // declared again for another system
+		return nil, nil, false
+	}
 	// Calls from other packages and through an interface are not among its uses.
 	known = !name.IsExported() || fn.recv == nil && f.Pkg().Name() == "main"
 	if fn.recv != nil {

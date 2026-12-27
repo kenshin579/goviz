@@ -663,6 +663,8 @@ func scenarioCallback() {
 	<-done
 }
 
+func naps(int) { nap() }
+
 type gate struct {
 	sync.Mutex
 	sync.WaitGroup
@@ -758,6 +760,20 @@ func scenarioSameLine() {
 			time.Sleep(time.Millisecond)
 		}
 		close(done)
+	}
+	spread := func() { // goes on from a later line to an earlier one
+		ch := make(chan int)
+		sendLater(ch)
+		note("ch", ch)
+		naps(
+			<-ch,
+		)
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+	}
+	for range 3 {
+		spread()
 	}
 	for range 3 {
 		yields()

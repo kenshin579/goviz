@@ -476,6 +476,21 @@ func (c *code) sameLoop(fn *function, a, b int) bool {
 	})
 }
 
+// sameExpr reports whether some expression of fn has both lines in it, so that either can
+// come first.
+func (c *code) sameExpr(fn *function, a, b int) bool {
+	if fn == nil {
+		return false
+	}
+	found := false
+	fn.inspect(func(n ast.Node) {
+		if e, ok := n.(ast.Expr); ok && c.line(e.Pos()) <= min(a, b) && max(a, b) <= c.line(e.End()) {
+			found = true
+		}
+	})
+	return found
+}
+
 // version tells apart the things variable v of fn points to over time: it counts the
 // assignments before the use id. ok is false when that does not settle it, because v
 // is new or assigned in every round of a loop, or by code that runs at another time.
@@ -543,11 +558,16 @@ func (c *code) prove(p proof, how func() bool) bool {
 // at line was and the next one at line. That is so when it would have passed a statement
 // that always leaves an event: before it returned, or before it got to line again.
 func (c *code) stays(fn *function, was, line int) bool {
-	if fn == nil || was < fn.first || fn.last < was { // the source has changed
+	if fn == nil {
 		return false
 	}
 	// Where it may have gone on from was. A loop goes back to its start.
-	from := c.fset.File(fn.body.Pos()).LineStart(was)
+	from := fn.body.End()
+	fn.inspect(func(n ast.Node) {
+		if c.line(n.Pos()) >= was {
+			from = min(from, n.Pos())
+		}
+	})
 	for _, l := range fn.loops {
 		if c.line(l.Pos()) <= was && was <= c.line(l.End()) {
 			from = min(from, l.Pos())

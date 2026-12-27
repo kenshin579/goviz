@@ -459,7 +459,7 @@ func (n *namer) enter(g int64, stack int, frames []frame, repeats bool) moment {
 				continue
 			}
 			inside := at > 0 || prev > 0 // is or was in a call from this line
-			if f.line > was.line || n.code.sameLoop(f.fn, was.line, f.line) || f.line == was.line && (inside || repeats || n.halted[g]) {
+			if f.line > was.line || n.code.sameLoop(f.fn, was.line, f.line) || f.line < was.line && n.code.sameExpr(f.fn, was.line, f.line) || f.line == was.line && (inside || repeats || n.halted[g]) {
 				f.call, f.era = n.newCall(g, f.name), was.era
 				same, sure = f.line == was.line, false
 				continue
