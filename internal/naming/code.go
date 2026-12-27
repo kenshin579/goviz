@@ -54,7 +54,7 @@ type function struct {
 	recv        *ast.FieldList
 	body        *ast.BlockStmt
 	first, last int        // lines
-	loops       []ast.Stmt // for statements in it, without those in its literals
+	loops       []ast.Stmt // for statements in it, without those in its literals; the body if it has a goto
 }
 
 // contains reports whether v is declared in fn, as a parameter or in its body.
@@ -71,7 +71,7 @@ func within(n ast.Node, p token.Pos) bool { return n.Pos() <= p && p <= n.End() 
 // assign is a statement that points an existing variable at something else.
 type assign struct {
 	at   token.Pos // of the variable in it
-	end  token.Pos
+	stmt ast.Stmt
 	to   ast.Expr // nil if it takes more than one value
 	fn   *function
 	loop bool
@@ -94,15 +94,16 @@ type code struct {
 	resets   map[any]bool              // fields that change, see reset
 	pkgs     map[string]*types.Package // by import path
 	declared map[types.Object]*ast.Ident
-	pointed  map[types.Object]bool       // variables whose address is taken
-	through  []ast.Expr                  // *p in every *p = y
+	pointed  map[types.Object]bool // variables and fields whose address is taken
+	through  []ast.Expr            // *p in every *p = y
+	literals []*ast.CompositeLit
 	closed   []ast.Expr                  // what the program closes
 	ctxOf    map[types.Object]*ast.Ident // cancel function → its context
 
 	found   map[lookup][]operand
 	args    map[argument]ast.Expr
 	once    map[*function]bool
-	alone   map[*types.Named]bool
+	alone   map[*types.Named]ast.Node // see single
 	statics map[static]origin
 	proofs  map[proof]bool
 	getters map[types.Object]string
@@ -135,7 +136,7 @@ func load(stacks [][]model.Frame, src Source) *code {
 		found:    map[lookup][]operand{},
 		args:     map[argument]ast.Expr{},
 		once:     map[*function]bool{},
-		alone:    map[*types.Named]bool{},
+		alone:    map[*types.Named]ast.Node{},
 		statics:  map[static]origin{},
 		proofs:   map[proof]bool{},
 		getters:  map[types.Object]string{},
@@ -166,12 +167,17 @@ func load(stacks [][]model.Frame, src Source) *code {
 			built := func(name string) int { return min(1, len(pkgOf[path.Join(dir, name)])) }
 			return cmp.Or(built(b)-built(a), cmp.Compare(a, b))
 		})
+		var files []*ast.File
 		for _, name := range order {
-			file := path.Join(dir, name)
-			f, err := parser.ParseFile(c.fset, file, text[name], parser.SkipObjectResolution)
-			if err != nil {
-				continue // broken since the trace was recorded
+			f, err := parser.ParseFile(c.fset, path.Join(dir, name), text[name], parser.SkipObjectResolution)
+			if err != nil { // broken since the trace was recorded, and the rest may lack what is in it
+				files = nil
+				break
 			}
+			files = append(files, f)
+		}
+		for i, f := range files {
+			file := path.Join(dir, order[i])
 			key := dir + "\n" + f.Name.Name
 			p := pkgs[key]
 			if p == nil {
@@ -280,8 +286,22 @@ func (c *code) index(f *ast.File) {
 			}
 			c.context(v)
 		case *ast.UnaryExpr:
-			if id, ok := v.X.(*ast.Ident); ok && v.Op == token.AND {
-				c.pointed[c.object(id)] = true
+			if v.Op != token.AND {
+				break
+			}
+			switch x := ast.Unparen(v.X).(type) {
+			case *ast.Ident:
+				c.pointed[c.object(x)] = true
+			case *ast.SelectorExpr:
+				if f, ok := c.fieldOf(x).(types.Object); ok {
+					c.pointed[f] = true
+				}
+			}
+		case *ast.CompositeLit:
+			c.literals = append(c.literals, v)
+		case *ast.BranchStmt:
+			if fn, _ := c.home(v); fn != nil && v.Tok == token.GOTO { // may well be a loop
+				fn.loops = append(fn.loops, fn.body)
 			}
 		case *ast.CallExpr:
 			if id, ok := v.Fun.(*ast.Ident); ok && id.Name == "close" && len(v.Args) == 1 {
@@ -324,7 +344,7 @@ func (c *code) assign(s ast.Stmt, l, r ast.Expr, loop bool) {
 		return // not a variable, or declared here
 	}
 	fn, _ := c.home(s)
-	c.assigns[v] = append(c.assigns[v], assign{at: l.Pos(), end: s.End(), to: r, fn: fn, loop: loop})
+	c.assigns[v] = append(c.assigns[v], assign{at: l.Pos(), stmt: s, to: r, fn: fn, loop: loop})
 }
 
 // context records ctx, cancel := context.WithCancel(…) and the like.
@@ -420,23 +440,22 @@ func literalDepth(name, decl string) (depth int, ok bool) {
 // find returns the function f is in, nil when its source is missing or no longer
 // has that function there.
 func (c *code) find(f model.Frame) *function {
-	var best, other *function
+	var best *function
+	var least []int // how bad best is: not as deep as the name says, and how many lines
 	for _, fn := range c.funcs[f.File] {
-		if f.Line < fn.first || fn.last < f.Line {
-			continue
-		}
 		depth, ok := literalDepth(f.Func, fn.name)
-		if !ok {
+		if !ok || f.Line < fn.first || fn.last < f.Line {
 			continue
 		}
-		if other == nil || fn.last-fn.first <= other.last-other.first {
-			other = fn
-		}
-		if fn.depth == depth && (best == nil || fn.last-fn.first <= best.last-best.first) {
-			best = fn
+		bad := []int{min(1, max(depth-fn.depth, fn.depth-depth)), fn.last - fn.first}
+		switch d := slices.Compare(bad, least); {
+		case least == nil || d < 0:
+			best, least = fn, bad
+		case d == 0: // two literals on one line look the same
+			best = nil
 		}
 	}
-	return cmp.Or(best, other)
+	return best
 }
 
 // inspect walks the body of fn but not the function literals in it.
@@ -461,7 +480,7 @@ func (c *code) sameLoop(fn *function, a, b int) bool {
 // assignments before the use id. ok is false when that does not settle it, because v
 // is new or assigned in every round of a loop, or by code that runs at another time.
 func (c *code) version(fn *function, v types.Object, id *ast.Ident) (n int, ok bool) {
-	if c.pointed[v] && slices.ContainsFunc(c.through, func(e ast.Expr) bool { return c.sameType(e, v) }) {
+	if c.setThrough(v) {
 		return 0, false
 	}
 	for _, l := range fn.loops {
@@ -476,13 +495,31 @@ func (c *code) version(fn *function, v types.Object, id *ast.Ident) (n int, ok b
 		switch in, _ := c.home(id); {
 		case a.loop, a.fn != fn:
 			return 0, false
-		case a.end <= id.Pos(), a.at == id.Pos():
+		case a.stmt.End() <= id.Pos(), a.at == id.Pos():
 			n++
 		case in != fn:
 			return 0, false
 		}
 	}
 	return n, true
+}
+
+// optional reports whether v may have been set or not when the program gets to id, as
+// after if x { v = y }.
+func (c *code) optional(v types.Object, id *ast.Ident) bool {
+	return slices.ContainsFunc(c.assigns[v], func(a assign) bool {
+		for p := c.parent[a.stmt]; p != nil && c.of[p] == nil; p = c.parent[p] {
+			_, branch := c.parent[p].(*ast.IfStmt)
+			switch p.(type) {
+			case *ast.CaseClause, *ast.CommClause:
+				branch = true
+			}
+			if branch && !within(p, id.Pos()) {
+				return a.stmt.End() <= id.Pos()
+			}
+		}
+		return false
+	})
 }
 
 // proof is a question about calls: whether fn stays between two lines, or whether at
@@ -506,7 +543,7 @@ func (c *code) prove(p proof, how func() bool) bool {
 // at line was and the next one at line. That is so when it would have passed a statement
 // that always leaves an event: before it returned, or before it got to line again.
 func (c *code) stays(fn *function, was, line int) bool {
-	if fn == nil {
+	if fn == nil || was < fn.first || fn.last < was { // the source has changed
 		return false
 	}
 	// Where it may have gone on from was. A loop goes back to its start.
@@ -538,6 +575,8 @@ func (c *code) shows(fn *function, line int) bool {
 			body = l.Body
 		case *ast.RangeStmt:
 			body = l.Body
+		default: // goto
+			return false
 		}
 		skips := false
 		ast.Inspect(body, func(n ast.Node) bool {
@@ -585,7 +624,7 @@ func (c *code) leaves(s ast.Stmt, in *ast.CallExpr, depth int) bool {
 func (c *code) callLeaves(call, in *ast.CallExpr, depth int) bool {
 	x, name := method(call)
 	switch {
-	case name == "Go" && len(call.Args) == 1: // of a sync.WaitGroup or an errgroup.Group
+	case name == "Go" && len(call.Args) == 1 && c.declOf(call) == nil: // of a sync.WaitGroup or an errgroup.Group
 		return true
 	case name == "Sleep" && len(call.Args) == 1 && c.text(x) == "time":
 		return c.positive(call.Args[0], in)

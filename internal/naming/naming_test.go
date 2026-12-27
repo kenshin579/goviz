@@ -108,10 +108,13 @@ func TestNamesMatchAddresses(t *testing.T) {
 		{name: "package variable", f: scenarioPackageVariable},
 		{name: "stays", f: scenarioStays},
 		{name: "quiet loops", f: scenarioQuietLoops},
+		{name: "goto", f: scenarioGoto},
 		{name: "returns early", f: scenarioReturnsEarly},
 		{name: "callback", f: scenarioCallback},
 		{name: "embedded", f: scenarioEmbedded},
 		{name: "same line", f: scenarioSameLine, open: true},
+		{name: "made for the call", f: scenarioMadeForTheCall},
+		{name: "maybe assigned", f: scenarioMaybeAssigned, open: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			checked := 0
@@ -146,7 +149,7 @@ func checkNotes(t *testing.T, sum *model.TraceSummary, open bool) (checked int) 
 			continue
 		}
 		at, o := sum.Sites[e.Site], sum.Objects[e.Object]
-		if name := bare(o); name != last.Category && !strings.HasSuffix(name, "."+last.Category) {
+		if name := bare(o); name != last.Category && !strings.HasSuffix(name, "."+last.Category) || strings.Contains(name, "{") {
 			t.Errorf("line %d waits for %q, got %+v", at.Line, last.Category, o)
 		}
 		if other, ok := objects[last.Message]; ok && other != e.Object && (!open || sum.Objects[other] != o || strings.Contains(o.Name, "#")) {
@@ -588,12 +591,11 @@ func (s *server) take() { for { <-s.in } } // receive
 	}
 }
 
-// What the source seems to say about these goroutines from before the trace is not true
-// for the whole program.
-func TestOneNameInTheSourceTwoChannels(t *testing.T) {
+// Programs that a trace has only waits of, so all depends on the source. A comment
+// "waits: F 2 3" says that goroutines 2 and 3 wait there, in function F.
+func TestWhatTheSourceTellsAlone(t *testing.T) {
 	for _, tt := range []struct {
 		name, main, conf string
-		waits            string // the function both goroutines wait in
 		want             []string
 	}{
 		{"called through an interface too", `package main
@@ -604,7 +606,7 @@ type job struct{}
 
 func (job) run() {
 	ch := make(chan int)
-	<-ch // wait
+	<-ch // waits: main.job.run 2 3
 }
 
 func main() {
@@ -612,16 +614,38 @@ func main() {
 	go j.run()
 	var r runner = j
 	go r.run()
-	select {}
+	select {} // waits: main.main 1
 }
-`, "", "main.job.run", []string{"ch #1", "ch #2"}},
+`, "", []string{"ch #1", "ch #2"}},
+		{"called by a library too", `package main
+
+import (
+	"log"
+	"sync"
+)
+
+type file struct{ mu sync.Mutex }
+
+func (f *file) Write(p []byte) (int, error) {
+	f.mu.Lock() // waits: main.(*file).Write 2 3
+	defer f.mu.Unlock()
+	return len(p), nil
+}
+
+func main() {
+	access, app := &file{}, &file{}
+	log.SetOutput(app)
+	go log.Print("x")
+	access.Write(nil)
+}
+`, "", []string{"f.mu", "f.mu"}},
 		{"called from another package too", `package main
 
 import "app/conf"
 
 func main() {
 	go conf.Run()
-	select {}
+	select {} // waits: main.main 1
 }
 `, `package conf
 
@@ -629,10 +653,10 @@ func init() { go Run() }
 
 func Run() {
 	ch := make(chan int)
-	<-ch // wait
+	<-ch // waits: app/conf.Run 2 3
 }
-`, "app/conf.Run", []string{"ch #1", "ch #2"}},
-		{"set by another package", `package main
+`, []string{"ch #1", "ch #2"}},
+		{"variable set by another package", `package main
 
 import "app/conf"
 
@@ -640,33 +664,187 @@ func main() {
 	go conf.Run()
 	conf.Stop = make(chan int)
 	go conf.Run()
-	select {}
+	select {} // waits: main.main 1
 }
 `, `package conf
 
 var Stop = make(chan int)
 
 func Run() {
-	<-Stop // wait
+	<-Stop // waits: app/conf.Run 2 3
 }
-`, "app/conf.Run", []string{"Stop", "Stop"}},
+`, []string{"Stop", "Stop"}},
+		{"field set by another package", `package main
+
+import "app/conf"
+
+func main() {
+	s := conf.New()
+	go s.Run()
+	s.In = make(chan int)
+	select {} // waits: main.main 1
+}
+`, `package conf
+
+type Server struct{ In chan int }
+
+func New() *Server {
+	s := &Server{}
+	s.In = make(chan int)
+	return s
+}
+
+func (s *Server) Run() {
+	<-s.In // waits: app/conf.(*Server).Run 2
+	<-s.In // waits: app/conf.(*Server).Run 2
+}
+`, []string{"s.In", "s.In"}},
+		{"field of an unknown type set twice", `package main
+
+import "app/conf"
+
+func main() {
+	s := conf.Server{In: make(chan int)}
+	<-s.In // waits: main.main 1
+	s.In = make(chan int)
+	<-s.In // waits: main.main 1
+}
+`, "", []string{"s.In", "s.In"}},
+		{"field set by range", `package main
+
+type server struct{ in chan int }
+
+func main() {
+	s := new(server)
+	for _, s.in = range []chan int{make(chan int), make(chan int)} {
+		<-s.in // waits: main.main 1
+		<-s.in // waits: main.main 1
+	}
+}
+`, "", []string{"s.in", "s.in"}},
+		{"two in one declaration", `package main
+
+import "sync"
+
+type counter struct{ mu sync.Mutex }
+
+func (c *counter) add() {
+	c.mu.Lock() // waits: main.(*counter).add 2 3
+}
+
+func main() {
+	var hits, misses counter
+	go hits.add()
+	go misses.add()
+}
+`, "", []string{"c.mu", "c.mu"}},
+		{"a copy for each", `package main
+
+import "sync"
+
+type counter struct{ mu sync.Mutex }
+
+func (c counter) add() {
+	c.mu.Lock() // waits: main.counter.add 2 3
+}
+
+func main() {
+	var c counter
+	go c.add()
+	go c.add()
+}
+`, "", []string{"c.mu #1", "c.mu #2"}},
+		{"one of two without its type", `package main
+
+type server struct{ in chan int }
+
+func (s *server) run() {
+	<-s.in // waits: main.(*server).run 2 3
+}
+
+func main() {
+	go (&server{in: make(chan int)}).run()
+	for _, s := range []*server{{in: make(chan int)}} {
+		go s.run()
+	}
+}
+`, "", []string{"s.in", "s.in"}},
+		{"made by another package too", `package main
+
+import "app/conf"
+
+func main() {
+	go (&conf.Server{}).Run()
+	select {} // waits: main.main 1
+}
+`, `package conf
+
+import "sync"
+
+type Server struct{ mu sync.Mutex }
+
+func init() { go new(Server).Run() }
+
+func (s *Server) Run() {
+	s.mu.Lock() // waits: app/conf.(*Server).Run 2 3
+}
+`, []string{"s.mu", "s.mu"}},
+		{"two with one channel", `package main
+
+type server struct{ in chan int }
+
+func (s *server) run() {
+	<-s.in // waits: main.(*server).run 2 3
+}
+
+func main() {
+	jobs := make(chan int)
+	a, b := &server{in: jobs}, &server{in: jobs}
+	go a.run()
+	go b.run()
+}
+`, "", []string{"jobs"}},
+		{"field and variable", `package main
+
+type server struct{ in chan int }
+
+func (s *server) run() {
+	<-s.in // waits: main.(*server).run 2
+}
+
+func main() {
+	jobs := make(chan int)
+	s := &server{in: jobs}
+	go s.run()
+	<-jobs // waits: main.main 1
+}
+`, "", []string{"jobs"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			wait := model.Frame{Func: tt.waits, File: "/app/main.go", Own: true}
-			before, _, ok := strings.Cut(tt.main, "// wait")
-			if !ok {
-				wait.File = "/app/conf/conf.go"
-				before, _, _ = strings.Cut(tt.conf, "// wait")
-			}
-			wait.Line = strings.Count(before, "\n") + 1
-			sum := &model.TraceSummary{
-				Sites:  []model.Frame{{}, wait},
-				Stacks: [][]model.Frame{nil, {{Func: "runtime.chanrecv1"}, wait}, {{Func: "main.main", File: "/app/main.go", Line: strings.Count(tt.main, "\n") - 1, Own: true}}},
-				Events: []model.Event{
-					{Kind: model.EventExisting, GoID: 1, State: model.StateBlocked, Stack: 2},
-					{Kind: model.EventExisting, GoID: 2, State: model.StateBlocked, Site: 1, Stack: 1},
-					{Kind: model.EventExisting, GoID: 3, State: model.StateBlocked, Site: 1, Stack: 1},
-				},
+			sum := &model.TraceSummary{Sites: []model.Frame{{}}, Stacks: [][]model.Frame{nil}}
+			for file, source := range map[string]string{"/app/main.go": tt.main, "/app/conf/conf.go": tt.conf} {
+				for i, line := range strings.Split(source, "\n") {
+					code, who, ok := strings.Cut(line, " // waits: ")
+					if !ok {
+						continue
+					}
+					words := strings.Fields(who)
+					lib := map[bool]string{true: "sync.(*Mutex).Lock", false: "runtime.chanrecv1"}[strings.HasSuffix(code, ".Lock()")]
+					if strings.HasSuffix(code, "select {}") {
+						lib = "runtime.block"
+					}
+					at := model.Frame{Func: words[0], File: file, Line: i + 1, Own: true}
+					sum.Sites = append(sum.Sites, at)
+					sum.Stacks = append(sum.Stacks, []model.Frame{{Func: lib}, at})
+					for _, w := range words[1:] {
+						n := len(sum.Stacks) - 1
+						e := model.Event{Kind: model.EventBlock, GoID: int64(w[0] - '0'), State: model.StateBlocked, Site: n, Stack: n}
+						if !slices.ContainsFunc(sum.Events, func(o model.Event) bool { return o.GoID == e.GoID }) {
+							e.Kind = model.EventExisting
+						}
+						sum.Events = append(sum.Events, e)
+					}
+				}
 			}
 			naming.Name(sum, func(dir string) map[string][]byte {
 				if dir == "/app" {
@@ -676,7 +854,9 @@ func Run() {
 			})
 			var got []string
 			for _, o := range sum.Objects[1:] {
-				got = append(got, o.Name)
+				if o.Kind != model.ObjectLibrary {
+					got = append(got, o.Name)
+				}
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
@@ -723,10 +903,49 @@ func main() {
 	}
 }
 
+func TestNoNameForOneOfTwoFunctionsOnALine(t *testing.T) {
+	sum, evs := recordWaits(t, "scenarioTwoOnALine.func", 2, scenarioTwoOnALine)
+	for _, e := range evs {
+		if o := sum.Objects[e.Object]; o.Name != "a" && o.Name != "b" { // from close
+			t.Errorf("got %+v", o)
+		}
+	}
+	if evs[0].Object == evs[1].Object {
+		t.Error("got one object for two channels")
+	}
+}
+
+// The file has fewer lines than when the trace was recorded.
+func TestSourceGotShorter(t *testing.T) {
+	at := func(line int) model.Frame {
+		return model.Frame{Func: "main.work", File: "/app/main.go", Line: line, Own: true}
+	}
+	sum := &model.TraceSummary{
+		Sites:  []model.Frame{{}, at(9), at(4)},
+		Stacks: [][]model.Frame{nil, {{Func: "runtime.chanrecv1"}, at(9)}, {{Func: "runtime.chanrecv1"}, at(4)}},
+		Events: []model.Event{
+			{Kind: model.EventExisting, GoID: 1, State: model.StateRunning},
+			{Kind: model.EventBlock, GoID: 1, State: model.StateBlocked, Site: 1, Stack: 1},
+			{Kind: model.EventWake, GoID: 1, State: model.StateRunnable, Site: 1},
+			{Kind: model.EventBlock, GoID: 1, State: model.StateBlocked, Site: 2, Stack: 2},
+		},
+	}
+	naming.Name(sum, func(string) map[string][]byte {
+		return map[string][]byte{"main.go": []byte("package main\n\nfunc work(in chan int) {\n\t<-in\n}\n")}
+	})
+	if o := sum.Objects; sum.Events[1].Object != 0 || len(o) != 2 || o[1].Name != "in" {
+		t.Errorf("got %+v", o)
+	}
+}
+
 func TestNoNamesWithoutTheRightSource(t *testing.T) {
 	for name, src := range map[string]naming.Source{
 		"no source": func(string) map[string][]byte { return nil },
-		"broken":    func(string) map[string][]byte { return map[string][]byte{"scenarios_test.go": []byte("package")} },
+		"broken": func(string) map[string][]byte { // in another file, but that may set the same fields
+			files := here("")
+			files["code_test.go"] = []byte("package")
+			return files
+		},
 		"changed": func(string) map[string][]byte { // other functions at the same lines
 			files := here("")
 			for f, b := range files {

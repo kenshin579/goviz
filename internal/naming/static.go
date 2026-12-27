@@ -48,15 +48,28 @@ func (c *code) origin(fn *function, e ast.Expr, tail string, depth int) origin {
 	if _, ok := v.(*types.PkgName); ok {
 		return origin{}
 	}
-	name := root.Name + path
-	if t := c.single(v); t != "" {
-		return origin{key: "field " + t + path, name: name}
-	}
 	for fn != nil && !fn.contains(v) {
 		fn = fn.outer
 	}
-	if fn == nil {
+	if fn == nil || fn.hasParam(v) && c.copied(v, path) {
 		return origin{}
+	}
+	name := root.Name + path
+	if t, made := c.single(v); made != nil {
+		if e, ok := made.(ast.Expr); ok {
+			if value, rest := c.fieldIn(e, path); value != nil {
+				in, _ := c.home(made)
+				if o := c.static(in, value, rest, depth+1); o.key != "" {
+					return o
+				}
+			}
+		}
+		return origin{key: "field " + t + path, name: name}
+	}
+	if value, rest := c.field(v, path); value != nil {
+		if o := c.static(fn, value, rest, depth+1); o.key != "" {
+			return o
+		}
 	}
 	version, ok := c.version(fn, v, root)
 	if !ok {
@@ -70,7 +83,7 @@ func (c *code) origin(fn *function, e ast.Expr, tail string, depth int) origin {
 	}
 
 	calls, bound, known := c.callers(fn)
-	if !known && (!fn.hasRecv(v) || len(calls)+len(bound) == 0) {
+	if !known || len(calls)+len(bound) == 0 || len(bound) > 0 && !fn.hasRecv(v) {
 		return origin{}
 	}
 	var found origin
@@ -79,13 +92,17 @@ func (c *code) origin(fn *function, e ast.Expr, tail string, depth int) origin {
 		if in == nil {
 			return origin{}
 		}
-		if !c.agree(&found, in, c.argument(in, c.line(call.Pos()), fn, v), path, depth) {
+		arg, path := c.argument(in, c.line(call.Pos()), fn, v), path
+		if arg != nil && fn.hasRecv(v) {
+			path = c.embedded(arg, fn, path)
+		}
+		if !c.agree(&found, in, arg, path, depth) {
 			return origin{}
 		}
 	}
 	for _, s := range bound {
 		in, _ := c.home(s)
-		if in == nil || !c.agree(&found, in, s.X, path, depth) {
+		if in == nil || !c.agree(&found, in, s.X, c.embedded(s.X, fn, path), depth) {
 			return origin{}
 		}
 	}
@@ -106,7 +123,8 @@ func (c *code) agree(found *origin, in *function, arg ast.Expr, path string, dep
 }
 
 // callers returns the calls of fn, and where it is passed on as a method like s.run
-// without being called. known is whether nothing else can call it.
+// without being called. known is whether nothing else can call it. That is never sure of
+// exported methods, which other packages can call through an interface like io.Writer.
 func (c *code) callers(fn *function) (calls []*ast.CallExpr, bound []*ast.SelectorExpr, known bool) {
 	if l, ok := fn.node.(*ast.FuncLit); ok {
 		call, ok := c.parent[l].(*ast.CallExpr)
@@ -119,7 +137,7 @@ func (c *code) callers(fn *function) (calls []*ast.CallExpr, bound []*ast.Select
 	name := fn.node.(*ast.FuncDecl).Name
 	f := c.info.Defs[name]
 	// Calls from other packages and through an interface are not among its uses.
-	known = !name.IsExported() || f.Pkg().Name() == "main"
+	known = !name.IsExported() || fn.recv == nil && f.Pkg().Name() == "main"
 	if fn.recv != nil {
 		for o := range c.uses {
 			if m, ok := o.(*types.Func); ok && m.Name() == name.Name && m.Signature().Recv() != nil && types.IsInterface(m.Signature().Recv().Type()) {
@@ -137,12 +155,13 @@ func (c *code) callers(fn *function) (calls []*ast.CallExpr, bound []*ast.Select
 			calls = append(calls, call)
 			continue
 		}
-		known = false
-		if isMethod {
+		if isMethod && fn.recv != nil {
 			bound = append(bound, s)
+		} else {
+			known = false
 		}
 	}
-	return calls, bound, known && len(calls) > 0
+	return calls, bound, known
 }
 
 // runsOnce reports whether fn runs at most once in the life of the program.
@@ -155,51 +174,69 @@ func (c *code) runsOnce(fn *function) bool {
 		return true
 	}
 	c.once[fn] = false // if it leads back to itself
-	if calls, _, known := c.callers(fn); known && len(calls) == 1 {
+	if calls, bound, known := c.callers(fn); known && len(calls) == 1 && len(bound) == 0 {
 		in, loop := c.home(calls[0])
 		c.once[fn] = in != nil && !loop && c.runsOnce(in)
 	}
 	return c.once[fn]
 }
 
-// single returns the name of v's struct type if the program makes only one of it.
-// Whoever has it then has the same one.
-func (c *code) single(v types.Object) string {
+// single returns the name of v's struct type and where the program makes it, if it makes
+// only one. Whoever has it then has the same one.
+func (c *code) single(v types.Object) (name string, made ast.Node) {
 	t := v.Type()
 	if p, ok := t.(*types.Pointer); ok {
 		t = p.Elem()
 	}
 	n, ok := t.(*types.Named)
 	if !ok || n.Obj().Pkg() != v.Pkg() {
-		return ""
+		return "", nil
 	}
-	alone, seen := c.alone[n]
+	made, seen := c.alone[n]
 	if !seen {
-		alone = c.madeOnce(n)
-		c.alone[n] = alone
+		made = c.madeOnce(n)
+		c.alone[n] = made
 	}
-	if !alone {
-		return ""
-	}
-	return packageOf(n.Obj()) + "." + n.Obj().Name()
+	return packageOf(n.Obj()) + "." + n.Obj().Name(), made
 }
 
-func (c *code) madeOnce(t *types.Named) bool {
+// madeOnce returns the only place that makes a t, and does so only once. It is nil when
+// there are more or that is not sure.
+func (c *code) madeOnce(t *types.Named) ast.Node {
 	if _, ok := t.Underlying().(*types.Struct); !ok || t.TypeParams().Len() > 0 {
-		return false
+		return nil
 	}
-	made := 0
+	if t.Obj().Exported() && t.Obj().Pkg().Name() != "main" {
+		return nil // other packages can make one too
+	}
+	var made []ast.Node
 	for _, id := range c.uses[t.Obj()] {
 		switch p := c.parent[id].(type) {
-		case *ast.StarExpr: // *T makes none
-		case *ast.CompositeLit, *ast.ValueSpec, *ast.CallExpr: // T{}, var x T, new(T)
-			if in, loop := c.home(p); in != nil && (loop || !c.runsOnce(in)) {
-				return false
+		case *ast.StarExpr, *ast.CompositeLit: // *T makes none, T{} is counted below
+		case *ast.ValueSpec: // var x, y T
+			for range p.Names {
+				made = append(made, p)
 			}
-			made++
+		case *ast.CallExpr: // new(T)
+			made = append(made, p)
 		default: // copied, or part of something bigger
-			return false
+			return nil
 		}
 	}
-	return made == 1
+	for _, l := range c.literals { // also {} in []*T{{}, {}}
+		of := c.info.Types[l].Type
+		if p, ok := of.(*types.Pointer); ok {
+			of = p.Elem()
+		}
+		if of == types.Type(t) {
+			made = append(made, l)
+		}
+	}
+	if len(made) != 1 {
+		return nil
+	}
+	if in, loop := c.home(made[0]); in != nil && (loop || !c.runsOnce(in)) {
+		return nil
+	}
+	return made[0]
 }

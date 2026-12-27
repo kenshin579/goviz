@@ -128,7 +128,7 @@ func (c *code) path(e ast.Expr) (root *ast.Ident, rest string, ok bool) {
 			return root, rest + field, ok
 		}
 	}
-	return nil, c.text(e), false
+	return nil, c.text(strip(e)), false
 }
 
 // getter returns ".jobs" when the method called name does nothing but return s.jobs.
@@ -356,25 +356,40 @@ func (n *namer) follow(m moment, d int, e ast.Expr, tail string) ref {
 			return once(name, n.code.own(v, path))
 		}
 		if version > 0 || !f.fn.hasParam(v) {
-			return here(name, version, n.code.own(v, path))
+			r := here(name, version, n.code.own(v, path))
+			if n.code.optional(v, root) {
+				r.like.version = anyVersion
+			}
+			return r
 		}
 		if n.code.copied(v, path) {
 			return here(name, 0, true)
 		}
-		if d+1 < len(m.frames) {
-			if caller := m.frames[d+1]; caller.fn != nil {
-				if arg := n.code.argument(caller.fn, caller.line, f.fn, v); arg != nil {
-					return n.resolve(m, d+1, arg, path)
-				}
-			}
-		} else if b, ok := n.born[m.g]; ok && b.frames[0].fn != nil {
-			if arg := n.code.argument(b.frames[0].fn, b.frames[0].line, f.fn, v); arg != nil {
-				if r := n.resolve(b.moment, 0, arg, path); r.id.nth == 0 {
-					return r
-				}
-			}
+		from, i := m, d+1
+		if b, ok := n.born[m.g]; ok && i == len(m.frames) {
+			from, i = b.moment, 0
 		}
-		return here(name, 0, false)
+		if i == len(from.frames) || from.frames[i].fn == nil {
+			return here(name, 0, false)
+		}
+		arg := n.code.argument(from.frames[i].fn, from.frames[i].line, f.fn, v)
+		if arg == nil {
+			return here(name, 0, false)
+		}
+		given := path
+		if f.fn.hasRecv(v) {
+			given = n.code.embedded(arg, f.fn, path)
+		}
+		if value, rest := n.code.fieldIn(arg, given); value != nil { // run(options{stop: stop})
+			arg, given = value, rest
+		} else if _, ok := strip(arg).(*ast.CompositeLit); ok {
+			return here(name, 0, n.code.makes(arg, given))
+		}
+		r := n.resolve(from, i, arg, given)
+		if r.id.nth > 0 { // chans[i] can be another one next time, but not in this call
+			r.id = here(r.id.name, 0, false).id
+		}
+		return r
 	}
 
 	// A variable of the function around this one: called right away, or by the

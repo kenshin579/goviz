@@ -458,6 +458,10 @@ func (o *outlet) replace() { *o = outlet{make(chan int)} }
 
 func renew(ch *chan int) { *ch = make(chan int) }
 
+type line chan int
+
+func (l *line) renew() { *l = make(line) }
+
 // A new value can come from another function too.
 func scenarioReplaced() {
 	o := &outlet{make(chan int)}
@@ -475,6 +479,22 @@ func scenarioReplaced() {
 	sendLater(ch)
 	note("ch", ch)
 	<-ch
+	var field struct{ ch chan int }
+	field.ch = make(chan int)
+	for range 2 {
+		sendLater(field.ch)
+		note("ch", field.ch)
+		<-field.ch
+		renew(&field.ch)
+	}
+	l := make(line)
+	sendLater(l)
+	note("l", l)
+	<-l
+	l.renew()
+	sendLater(l)
+	note("l", l)
+	<-l
 }
 
 // The variable a goroutine shares with the one that started it can change under it.
@@ -504,8 +524,16 @@ var signal = make(chan int)
 
 func signalled() { note("signal", signal); <-signal }
 
+var flag = make(chan int)
+
 // A package variable can be set anywhere.
 func scenarioPackageVariable() {
+	for range 2 {
+		sendLater(flag)
+		note("flag", flag)
+		<-flag
+		renew(&flag)
+	}
 	for range 3 {
 		sendLater(signal)
 		signalled()
@@ -553,6 +581,10 @@ func waitsForNew() {
 	<-ch
 }
 
+type inPlace struct{}
+
+func (inPlace) Go(f func()) { f() }
+
 // These loops look as if every round of them leaves an event, but none does. So nothing
 // says that the function was called again.
 func scenarioQuietLoops() {
@@ -576,6 +608,20 @@ func scenarioQuietLoops() {
 			continue
 		}
 		nap()
+	}
+	for range 3 {
+		waitsForNew()
+		inPlace{}.Go(func() {})
+	}
+}
+
+// A loop without a for.
+func scenarioGoto() {
+	i := 0
+again:
+	waitsForNew()
+	if i++; i < 3 {
+		goto again
 	}
 }
 
@@ -622,8 +668,48 @@ type gate struct {
 	sync.WaitGroup
 }
 
+type base struct{ mu sync.Mutex }
+
+func (b *base) work() {
+	note("base.mu", &b.mu)
+	b.mu.Lock()
+	nap()
+	b.mu.Unlock()
+}
+
+type derived struct {
+	base
+	mu sync.Mutex
+}
+
+type first struct{ sync.Mutex }
+
+func (f *first) one() { note("p.first", f); f.Lock(); nap(); f.Unlock() }
+
+type second struct{ sync.Mutex }
+
+func (s *second) two() { note("p.second", s); s.Lock(); nap(); s.Unlock() }
+
+type pair struct {
+	first
+	second
+	size int
+}
+
 // One name for two things.
 func scenarioEmbedded() {
+	d, p := &derived{}, &pair{}
+	for range 3 {
+		go d.work()
+		go p.one()
+		go p.two()
+		go func() {
+			note("d.mu", &d.mu)
+			d.mu.Lock()
+			nap()
+			d.mu.Unlock()
+		}()
+	}
 	g := &gate{}
 	for range 3 {
 		g.Go(func() {
@@ -682,4 +768,79 @@ func scenarioSameLine() {
 	for range 3 {
 		adds()
 	}
+}
+
+type options struct {
+	stop chan int
+	next chan int
+	size int
+}
+
+func waitsTwice(name string, o options) {
+	for range 2 {
+		sendLater(o.stop)
+		note(name, o.stop)
+		<-o.stop
+	}
+}
+
+func waitsWithDefaults(o options) {
+	o = options{stop: o.stop, size: 10} // leads back to itself
+	for range 2 {
+		sendLater(o.stop)
+		note("stop", o.stop)
+		<-o.stop
+	}
+}
+
+func waitsForBoth(o *options) {
+	for range 2 {
+		sendLater(o.stop)
+		note("stop", o.stop)
+		<-o.stop
+		sendLater(o.next)
+		note("next", o.next)
+		<-o.next
+	}
+}
+
+// What a call passes on can be made right there.
+func scenarioMadeForTheCall() {
+	quit := make(chan int)
+	waitsTwice("quit", options{stop: quit})
+	waitsWithDefaults(options{stop: make(chan int)})
+	create := func() chan int { return make(chan int) }
+	waitsForBoth(&options{stop: create(), next: create()})
+	waitsForBoth(&options{stop: make(chan int), next: make(chan int)})
+	both := []options{{stop: create(), next: create()}}
+	waitsForBoth(&both[0])
+}
+
+// Only a branch that never runs sets ch again.
+func scenarioMaybeAssigned() {
+	round := func(again bool) {
+		ch := make(chan int)
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+		if again {
+			ch = make(chan int)
+		}
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+	}
+	for range 2 {
+		round(false)
+	}
+}
+
+// Nothing in the trace tells functions on one line apart, so there is no name.
+func scenarioTwoOnALine() {
+	a, b := make(chan int), make(chan int)
+	start := func(f, g func()) { go f(); go g() }
+	start(func() { <-a }, func() { <-b })
+	time.Sleep(time.Millisecond)
+	close(a)
+	close(b)
 }
