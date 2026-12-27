@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { reveal } from './reveal'
+import { bring, reveal } from './reveal'
 
 const line = (top: number) => ({ top, bottom: top + 20 })
 // Whether a line can be seen when scrolled to y in a panel 400 high, not under the file's name.
@@ -37,5 +37,22 @@ describe('reveal', () => {
   it('does not scroll above the top, and shows the start of what is too long', () => {
     expect(reveal([line(10)], 0, 200, 400)).toBe(0)
     expect(reveal([{ top: 1000, bottom: 3000 }], 0, 0, 400)).toBe(960)
+  })
+})
+
+describe('bring', () => {
+  const stretch = (top: number, bottom: number) => ({ top, bottom })
+  it('stays when all can be seen', () => {
+    expect(bring(stretch(100, 300), stretch(100, 150), 100, 200, 1000)).toBeNull()
+  })
+  it('puts all in the middle, or the main one when they are too far apart', () => {
+    expect(bring(stretch(500, 600), stretch(500, 510), 0, 200, 1000)).toBe(450)
+    expect(bring(stretch(0, 600), stretch(500, 510), 0, 200, 1000)).toBe(405)
+    expect(bring(stretch(0, 600), stretch(100, 110), 0, 200, 1000)).toBeNull()
+  })
+  it('does not leave the page', () => {
+    expect(bring(stretch(0, 50), stretch(0, 50), 300, 200, 1000)).toBe(0)
+    expect(bring(stretch(950, 1000), stretch(950, 1000), 300, 200, 1000)).toBe(800)
+    expect(bring(stretch(0, 50), stretch(0, 50), 10, 200, 100)).toBe(0)
   })
 })

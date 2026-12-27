@@ -5,10 +5,14 @@ import type { IntervalState } from './format'
 import type { EdgeCategory } from './types'
 import type { Theme } from './prefs'
 
+// TINT is the alpha of a band of the metro map. Lines have to be seen on it.
+export const TINT = 0.14
+
 export interface Palette {
   state: Record<IntervalState, string>
   category: Record<EdgeCategory, string>
   categoryText: Record<EdgeCategory, string> // the same as readable text
+  lines: string[] // of goroutines on the metro map, see lineColor.ts. Any two can be told apart, also by the color-blind
   dim: string // node not alive / inactive edge
   ring: string // selection ring / super-node outline
   ghost: number // focus-mode alpha for non-chain elements
@@ -29,6 +33,9 @@ export function makePalette(theme: Theme, colorblind: boolean): Palette {
     categoryText: light
       ? { channel: '#3464cc', mutex: '#96610a', other: '#7252b8' }
       : { channel: '#5b8def', mutex: '#e0a030', other: '#a78bdb' },
+    lines: light
+      ? ['#0e5e8a', '#852b09', '#028f75', '#541fb4', '#cc47b9', '#99741b']
+      : ['#2071f3', '#ff8516', '#02e6aa', '#c7a3fc', '#ca3194', '#757313'],
     dim: light ? '#d4d8e0' : '#2a2e38',
     ring: light ? '#12161f' : '#ffffff',
     ghost: 0.15,

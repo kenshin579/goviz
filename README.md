@@ -13,6 +13,7 @@ The inspiration, [divan/gotrace](https://github.com/divan/gotrace), made gorouti
 ## Features
 
 - **Sequence** — every goroutine, channel and lock is a vertical line, and time runs down. An arrow shows which way a value or a signal went, through the channel or lock in between, and a dot marks the goroutine it woke. Lanes are put in an order that keeps the arrows short. A goroutine that never woke ends in a red ✕, so a leak is hard to miss. Click an arrow to go to that event.
+- **Metro map** — every goroutine is a line, and time runs to the right. A line moves between bands: the CPU, the queue for it, and every channel or lock somebody waits for. Where lines pile up, goroutines queue; the number beside the name of a band says how many are there now. Click a line or the name of a band to focus on it.
 - **Timeline** — one lane per goroutine; colored segments for running / runnable / blocked state; hover an interval to see its block reason and what it waited for, by the name your code gives it (e.g. `chan receive · channel jobs`).
 - **Live graph** — goroutines as nodes colored by their state *at the current playhead*, connected by inferred causal edges; edges light up when they fire near the playhead. Hover an edge to see which channels or locks it goes through.
 - **Source code** — the lines of the current event light up: the one that woke somebody in green, the one that was waiting in blue. Names at the right of a line are the goroutines that wait there now. Click a line to go to its next event. Functions in which nothing happened are folded.
@@ -34,9 +35,13 @@ Before a trace is loaded, GoViz explains its views and offers two ways in: **Exp
 
 On the left is the **sequence**: green while a goroutine runs, gray while it waits for a processor, a dotted red line while it is blocked. An open circle is where it began to wait, a filled one is where somebody woke it. What is above the blue line has happened; what comes next is faint below it. On the right is the **source code** with the lines of the current event, and at the bottom left the event in words. The bar at the bottom has a mark for every event, colored by what a wake-up went through.
 
+![The same moment on the metro map](docs/images/metro.png)
+
+The second tab shows the same moment on the **metro map**: `work 2` and `work 3` both wait for the lock `mu`, while `work 1`, which has it, sleeps. The white line is the current wake-up, from the goroutine that did it to where the other one waited. How many lines are in the band of the CPU says how many goroutines ran at once, not on which core. Waits that have no name, because the source leaves a doubt, share a band that says so.
+
 ![The same moment as a timeline and a graph](docs/images/hybrid-view.png)
 
-The other tab shows the same moment as a **timeline**, with one lane per goroutine, grouped by what the goroutines are called (`work ×3`) and annotated with user tasks and regions. Below it is the **live graph**: each goroutine is a node colored by its state *at the playhead*, and an edge lights up (blue = channel, orange = mutex) when one goroutine unblocks another. It is also the view for runs with more than about a hundred goroutines, which are too wide for a sequence.
+The third tab shows it as a **timeline**, with one lane per goroutine, grouped by what the goroutines are called (`work ×3`) and annotated with user tasks and regions. Below it is the **live graph**: each goroutine is a node colored by its state *at the playhead*, and an edge lights up (blue = channel, orange = mutex) when one goroutine unblocks another. It is also the view for runs with more than about a hundred goroutines, which are too many for the other two.
 
 ## Honest limitations
 
@@ -103,4 +108,4 @@ See [CLAUDE.md](CLAUDE.md) for architecture details and contributor conventions.
 
 ## Status
 
-The sequence, the timeline with the graph, and the code panel work with any trace. Next are more ways to look at the same events, and a better view of traces with hundreds of goroutines.
+The sequence, the metro map, the timeline with the graph, and the code panel work with any trace. Next are more ways to look at the same events, and a better view of traces with hundreds of goroutines.

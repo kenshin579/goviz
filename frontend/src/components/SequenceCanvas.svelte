@@ -1,24 +1,22 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
+  import { calm, line } from '../stores/line'
   import { traceStore } from '../stores/trace'
   import { prefs } from '../stores/prefs'
+  import { axisOf, stepsWithin } from '../lib/axis'
   import { labelsOf } from '../lib/format'
   import { laneName, type Lane } from '../lib/lanes'
-  import {
-    HEAD, ROW, approach, axisOf, focusOn, headerLines, labelOf, layoutOf, lineAt, markAt, pathOf, revealAcross, spanAt, stepsWithin, touches,
-    type Mark, type Span,
-  } from '../lib/sequence'
+  import { HEAD, ROW, focusOn, headerLines, labelOf, layoutOf, markAt, pathOf, revealAcross, spanAt, touches, type Mark, type Span } from '../lib/sequence'
   import { timeAt } from '../lib/steps'
-  import { edgeTooltip, intervalTooltip, spanTooltip } from '../lib/tooltip'
+  import { markTooltip, spanTooltip } from '../lib/tooltip'
+  import { penOf, sized } from './pen'
 
-  const { view, summary, track, sequence, position, step, playing, selected } = traceStore
+  const { view, summary, track, sequence, step, playing, selected } = traceStore
   const { dict, palette, pace } = prefs
-  const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
   const SANS = 'system-ui, sans-serif'
   const MONO = 'ui-monospace, Menlo, monospace'
   const LATER = 0.24 // alpha of what has not happened yet
-  const FAR = 12 // rows. Further than that the picture jumps
   const SHADE = 28 // pixels, at an edge where there is more
   const TIP = 6 // pixels, between the tip of an arrow and the middle of its lane
   const STUB = 20 // pixels, for an arrow or a line that does not reach another lane
@@ -28,38 +26,17 @@
   let width = 0
   let height = 0
   let left = 0 // how far it is scrolled sideways
-  let line = 0 // the row of the line for "now", on its way to target
   let tip: { text: string; x: number; y: number } | null = null
 
   $: labels = labelsOf($summary?.goroutines ?? [])
   $: axis = $track ? axisOf($track, $pace) : (p: number) => p
-  $: target = $track ? lineAt($track, $position, $pace) : 0
   $: focus = $sequence ? focusOn($sequence, $selected) : null
-  $: line = glide(target, axis)
-  $: layout = layoutOf($sequence?.list.length ?? 0, { width, height }, line)
+  $: layout = layoutOf($sequence?.list.length ?? 0, { width, height }, $line)
   // Also axis: at the end the line stays where it is when the pace changes.
   $: void [layout, axis, left, $sequence, $step, focus, $dict, $palette], draw()
   $: follow($step, $sequence, width)
   $: if (focus && width) show([focus.lane], focus.lane)
   $: if ($playing || $step >= 0) tip = null
-
-  // glide is where the line is right now. When it has not far to go it moves there, but
-  // another picture starts where it belongs.
-  let raf = 0
-  let ticked = 0
-  let drawn: typeof axis
-  function glide(to: number, by: typeof axis): number {
-    const other = by !== drawn
-    drawn = by
-    if (other || calm || ($playing && $pace === 'time') || Math.abs(to - line) > FAR) return to
-    if (to !== line && !raf) raf = requestAnimationFrame(frame)
-    return line
-  }
-  function frame(now: number) {
-    line = approach(line, target, ticked ? now - ticked : 16)
-    ticked = line === target ? 0 : now
-    raf = line === target ? 0 : requestAnimationFrame(frame)
-  }
 
   // follow scrolls sideways to the lanes of the current step, at the start to the goroutine
   // everything began with.
@@ -85,35 +62,22 @@
   function draw() {
     const seq = $sequence
     const t = $track
-    const ctx = canvas?.getContext('2d')
-    if (!ctx || !seq || !t || !width) return
+    if (!seq || !t) return
     const P = $palette
-    const dpr = window.devicePixelRatio || 1
-    const [w, h] = [Math.round(width * dpr), Math.round(height * dpr)]
-    if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h]
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.fillStyle = P.canvasBg
-    ctx.fillRect(0, 0, width, height)
+    const ctx = sized(canvas, width, height, P.canvasBg)
+    if (!ctx) return
     ctx.translate(-left, 0)
-    ctx.textBaseline = 'middle'
+    const { stroke, dot, cross } = penOf(ctx)
 
     const L = layout
     const count = t.steps.length
     const rowY = (at: number) => L.y(axis(at))
-    const now = L.y(line)
+    const now = L.y($line)
     const top = Math.max(HEAD, rowY(0))
     const bottom = Math.min(height, rowY(count))
     const lineOf = (site: number) => $view?.sites?.[site]?.line ?? 0
     const inSight = (lane: number) => L.x(lane) > left - L.lane && L.x(lane) < left + width + L.lane
 
-    const stroke = (color: string, lineWidth: number, alpha: number, ...points: [number, number][]) => {
-      ctx.globalAlpha = alpha
-      ctx.strokeStyle = color
-      ctx.lineWidth = lineWidth
-      ctx.beginPath()
-      points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
-      ctx.stroke()
-    }
     const arrow = (color: string, lineWidth: number, alpha: number, x0: number, x1: number, y: number) => {
       const head = 6 + lineWidth
       const toward = Math.sign(x1 - x0)
@@ -126,17 +90,6 @@
       ctx.lineTo(back, y - head * 0.6)
       ctx.lineTo(back, y + head * 0.6)
       ctx.fill()
-    }
-    const dot = (x: number, y: number, radius: number, alpha: number, fill: string, ring?: string, lineWidth = 0) => {
-      ctx.globalAlpha = alpha
-      ctx.beginPath()
-      ctx.arc(x, y, radius, 0, Math.PI * 2)
-      ctx.fillStyle = fill
-      ctx.fill()
-      if (!ring) return
-      ctx.strokeStyle = ring
-      ctx.lineWidth = lineWidth
-      ctx.stroke()
     }
     const label = (text: string, x: number, y: number, align: CanvasTextAlign, strong: boolean, alpha: number) => {
       ctx.font = `${strong ? 700 : 500} 11.5px ${SANS}`
@@ -205,7 +158,7 @@
     for (const i of seq.stuck) {
       if (!inSight(i) || last < HEAD || last > height + 5) continue
       const alpha = (!focus || focus.bright.has(i) ? 1 : P.ghost) * ($step < count - 1 ? LATER : 1)
-      for (const d of [-5, 5]) stroke(P.state.blocked, 2.4, alpha, [L.x(i) - d, last - 5], [L.x(i) + d, last + 5])
+      cross(P.state.blocked, alpha, L.x(i), last)
     }
     ctx.font = `500 11px ${SANS}`
     for (const [y, text, off] of [[rowY(0), $dict.atStart, -9], [last, $dict.atEnd, 14]] as const) {
@@ -332,14 +285,7 @@
     const k = stepOn(x, y)
     if (k !== null) {
       const e = $track!.steps[k].event!
-      const m = seq.marks[k]!
-      const object = objectOf(e.object)
-      const name = (id: number | undefined) => (id ? (labels.get(id) ?? `g${id}`) : '')
-      if (m.kind === 'wait') return intervalTooltip(name(e.goId), 'blocked', e.reason ?? '', object, $dict)
-      if (m.kind === 'start') return e.by ? `${name(e.by)} → ${name(e.goId)}\n${$dict.started}` : name(e.goId)
-      const ends = [name(e.by), name(e.goId)]
-      if (m.woken === m.from) ends.reverse()
-      return edgeTooltip(m.category, object ? [object] : [], ends[0], ends[1], $dict).replace(/^ → /, '→ ')
+      return markTooltip(e, seq.marks[k]!, objectOf(e.object), (id) => labels.get(id) ?? `g${id}`, $dict)
     }
     const i = layout.laneAt(x)
     const lane = seq.list[i]
@@ -368,10 +314,7 @@
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(box)
-    return () => {
-      ro.disconnect()
-      cancelAnimationFrame(raf)
-    }
+    return () => ro.disconnect()
   })
 </script>
 

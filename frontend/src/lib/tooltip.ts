@@ -1,4 +1,5 @@
 import { duration, type IntervalState } from './format'
+import type { Mark } from './sequence'
 import type { EdgeCategory, ObjectKind, TraceEvent, TraceObject } from './types'
 
 // The slice of the i18n Dict that tooltips need (structural — pass the whole Dict).
@@ -43,6 +44,22 @@ export function spanTooltip(
 // nodeTooltip describes a hovered graph node at the current playhead time.
 export function nodeTooltip(label: string, state: IntervalState | null, L: TooltipCopy): string {
   return `${label}\n${state ? L.states[state] : L.notAlive}`
+}
+
+// markTooltip describes a wait, a start or a wake-up by who had to do with it. object is what
+// it went through, null when unknown.
+export function markTooltip(
+  e: TraceEvent,
+  m: Mark,
+  object: TraceObject | null,
+  nameOf: (goId: number) => string,
+  L: TooltipCopy & { started: string },
+): string {
+  const [by, own] = [e.by ? nameOf(e.by) : '', nameOf(e.goId)]
+  if (m.kind === 'wait') return intervalTooltip(own, 'blocked', e.reason ?? '', object, L)
+  if (m.kind === 'start') return by ? `${by} → ${own}\n${L.started}` : own
+  const [from, to] = m.woken === m.from ? [own, by] : [by, own]
+  return edgeTooltip(m.category, object ? [object] : [], from, to, L).replace(/^ → /, '→ ')
 }
 
 // How many objects an edge tooltip names before it just says there are more.

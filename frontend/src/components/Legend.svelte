@@ -1,6 +1,7 @@
 <script lang="ts">
   import { prefs } from '../stores/prefs'
   import { traceStore } from '../stores/trace'
+  import { paintOf } from '../lib/lineColor'
   import type { ViewKind } from '../lib/prefs'
   import type { IntervalState } from '../lib/format'
   import type { EdgeCategory } from '../lib/types'
@@ -8,7 +9,7 @@
   export let view: ViewKind
 
   const { dict, palette, guide } = prefs
-  const { sequence } = traceStore
+  const { sequence, metro } = traceStore
 
   const STATE_KEYS: IntervalState[] = ['running', 'runnable', 'blocked']
   const EDGE_KEYS: EdgeCategory[] = ['channel', 'mutex', 'other']
@@ -17,36 +18,48 @@
 </script>
 
 <div class="legend" data-tour="legend">
-  {#if $guide === 'inline'}
-    <span class="group">{$dict.legStateGroup}</span>
+  {#if view === 'metro'}
+    {#each $metro?.colors.legend ?? [] as l}
+      <span class="item">
+        <svg width="16" height="10" aria-hidden="true"><path d="M1.5 5h13" stroke={paintOf(l.color, $palette)} stroke-width="3" stroke-linecap="round" /></svg>
+        {l.name || $dict.others}{l.count > 1 ? ` ×${l.count}` : ''}
+      </span>
+    {/each}
+    <span class="item"><svg width="10" height="14" aria-hidden="true"><path d="M5 13V5" stroke={$palette.ring} /><circle cx="5" cy="4" r="3" fill={$palette.ring} /></svg>{$dict.wokenUp} ({$dict.inferred})</span>
+  {:else}
+    {#if $guide === 'inline'}
+      <span class="group">{$dict.legStateGroup}</span>
+    {/if}
+    {#each STATE_KEYS as s}
+      <span class="item">
+        {#if view === 'sequence' && s === 'blocked'}<span class="dots" style="border-color:{$palette.state[s]}"></span>{:else}<span class="swatch" style="background:{$palette.state[s]}"></span>{/if}{$dict.states[s]}
+      </span>
+    {/each}
+    {#if view === 'timeline'}
+      <span class="item"><span class="swatch" style="background:{$palette.dim}"></span>{$dict.notAlive}</span>
+    {/if}
+    {#if $guide === 'inline'}
+      <span class="group gap">{$dict.legEdgeGroup}</span>
+    {/if}
+    {#each edges as e}
+      <span class="item">
+        {#if view === 'timeline'}
+          <span class="edge" style="border-top-color:{$palette.category[e]}"></span>
+        {:else}
+          <svg width="20" height="10" aria-hidden="true"><path d="M0 5h13" stroke={$palette.category[e]} stroke-width="2" /><path d="M20 5l-8-4v8z" fill={$palette.category[e]} /></svg>
+        {/if}{$dict.cats[e]} ({$dict.inferred})
+      </span>
+    {/each}
   {/if}
-  {#each STATE_KEYS as s}
-    <span class="item">
-      {#if view === 'sequence' && s === 'blocked'}<span class="dots" style="border-color:{$palette.state[s]}"></span>{:else}<span class="swatch" style="background:{$palette.state[s]}"></span>{/if}{$dict.states[s]}
-    </span>
-  {/each}
-  {#if view === 'timeline'}
-    <span class="item"><span class="swatch" style="background:{$palette.dim}"></span>{$dict.notAlive}</span>
-  {/if}
-  {#if $guide === 'inline'}
-    <span class="group gap">{$dict.legEdgeGroup}</span>
-  {/if}
-  {#each edges as e}
-    <span class="item">
-      {#if view === 'timeline'}
-        <span class="edge" style="border-top-color:{$palette.category[e]}"></span>
-      {:else}
-        <svg width="20" height="10" aria-hidden="true"><path d="M0 5h13" stroke={$palette.category[e]} stroke-width="2" /><path d="M20 5l-8-4v8z" fill={$palette.category[e]} /></svg>
-      {/if}{$dict.cats[e]} ({$dict.inferred})
-    </span>
-  {/each}
   {#if view === 'sequence'}
     <span class="item"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill={$palette.muted} /></svg>{$dict.wokenUp}</span>
     <span class="item"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.8" fill="none" stroke={$palette.muted} stroke-width="1.4" /></svg>{$dict.startsToWait}</span>
+  {/if}
+  {#if view !== 'timeline'}
     {#if $sequence?.stuck.length}
       <span class="item"><svg width="10" height="10" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8" stroke={$palette.state.blocked} stroke-width="2" /></svg>{$dict.neverWoke}</span>
     {/if}
-    <span class="hint">{$dict.seqHow}</span>
+    <span class="hint">{view === 'metro' ? $dict.metroHow : $dict.seqHow}</span>
   {/if}
   {#if $guide === 'inline' && view === 'timeline'}
     <span class="hint">{$dict.legFocusHint}</span>

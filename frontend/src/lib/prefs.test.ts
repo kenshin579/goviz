@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectLang, loadPrefs, savePref, effectiveLabels, FEW_NODES, KEYS } from './prefs'
+import { detectLang, loadPrefs, savePref, effectiveLabels, FEW_NODES, KEYS, VIEWS } from './prefs'
 
 function fakeStorage(init: Record<string, string> = {}) {
   const m = new Map(Object.entries(init))
@@ -48,6 +48,8 @@ describe('loadPrefs', () => {
     expect(p.guide).toBe('tour')
     expect(p.pace).toBe('event')
     expect(p.picture).toBe('sequence')
+    expect(VIEWS).toEqual(['sequence', 'metro', 'timeline'])
+    for (const v of VIEWS) expect(loadPrefs(fakeStorage({ [KEYS.picture]: v }), 'en').picture).toBe(v)
     expect(loadPrefs(null, 'en').lang).toBe('en')
   })
 })

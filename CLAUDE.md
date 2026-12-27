@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`goviz` is a Wails v2 desktop app that visualizes Go concurrency. It parses a Go **execution trace** (the same data `go tool trace` consumes, produced by `runtime/trace`) into a normalized model and plays it back event by event. On the left is one of two views to choose from: a sequence of who woke whom, or a goroutine timeline with a live, force-directed graph. On the right is the program's source code. A single shared position drives all of them.
+`goviz` is a Wails v2 desktop app that visualizes Go concurrency. It parses a Go **execution trace** (the same data `go tool trace` consumes, produced by `runtime/trace`) into a normalized model and plays it back event by event. On the left is one of three views to choose from: a sequence of who woke whom, a metro map of where goroutines wait, or a goroutine timeline with a live, force-directed graph. On the right is the program's source code. A single shared position drives all of them.
 
 Core constraint: **no runtime patching.** Unlike the project that inspired it (divan/gotrace, which patched the Go runtime and died from version churn), this tool only reads the official, stable Go 1.22+ trace format via `golang.org/x/exp/trace`.
 
@@ -52,9 +52,11 @@ trace.out → internal/load.Trace: parse.Parse → source.Fill (files) → runs.
 - What is shown: `view` cuts the trace down to one run, `steps` makes the list of events to stop at (the *track*), `playback` moves along it, `ticks` puts it on the slider.
 - The code panel: `goLines` colors a file and finds its functions, `code` decides which lines are shown, lit and waited at, `reveal` where to scroll, `caption` says it in words.
 - The sequence: `lanes` decides which goroutines and objects get a lane (more than three of one name share one), `laneOrder` their order (a deterministic search for short arrows), `sequence` everything else: spans and marks, where rows are, what is under the pointer, what stays bright, what labels say. `SequenceCanvas.svelte` only draws it.
+- The metro map: `metro` is made from the sequence (its lanes, spans and marks): which places there are and in what order, who has which row there, where the lines and dots are, what is under the pointer, what places are called. `lineColor` gives goroutines their colors. `MetroCanvas.svelte` only draws it.
+- Both share `axis` (where a position on the track is, and the line for now), `stores/line.ts` (that line while it moves) and `components/pen.ts`.
 - Timeline and graph: `timeMap` time↔pixel scale, `timelineLayout`, `activeAt` state-at-time + active-edges, `graphModel`, `hit` hit-testing, `tooltip` text, `format` labels/durations.
 
-`ViewTabs.svelte` switches between the views; the choice is a preference (`picture`). `sequence` in the store is null when there would be more than `MAX_LANES` lanes, and then the timeline is shown whatever was chosen.
+`ViewTabs.svelte` switches between the views; the choice is a preference (`picture`). `sequence` and `metro` in the store are null when there would be more than `MAX_LANES` lanes, and then the timeline is shown whatever was chosen.
 
 `stores/trace.ts` is the single source of truth. **The position on the track is what everything follows from**; `playhead` (time) and `step` (event) are derived from it. Everything that draws uses `view`, not `summary`: that is one run, with or without the goroutines of the runtime.
 
@@ -77,8 +79,11 @@ trace.out → internal/load.Trace: parse.Parse → source.Fill (files) → runs.
 
 - **An arrow goes the way the value went, not from the waker to the woken:** when a receiver comes to a waiting sender, `by` is the receiver, and the arrow still starts at the sender (`sentBack` in `lanes.ts`). The dot says who woke. `caption` says it in the same direction.
 - **Selection is a lane key** (`g7`, or kind and name of an object), so a channel can be selected too. `selectedId` is only set for a goroutine. The key of an object has its name in it, so it can be gone after `refresh` with more source.
-- **Rows are positions on the track:** by event, step k is at row k and the line for now half a row below it. By time the picture is as long, but steps are where they happened. Everything goes through `axisOf`; do not compute a row from a step.
-- **In a Svelte 3 component**, a variable that a function called from `$:` sets is not seen by the order of the reactive statements. Return the value and assign it in the statement (`$: line = glide(…)`).
+- **Rows of the sequence are positions on the track**, and so is what is to the right on the metro map: by event, step k is at row k and the line for now half a row below it. By time the picture is as long, but steps are where they happened. Everything goes through `axisOf`; do not compute a row from a step.
+- **On the metro map a line is where the goroutine is**, so its dot has to be on it at any time: `heightAt` (the dot) and `legsOf` (the line) describe the same curve. By event a line bends within half a step after the event, which is where the line for now stands; in real time it goes straight up or down.
+- **A row on the metro map means nothing but "one more":** in the band of the CPU it is not a P, and waits without an object may be for different things (the band says "name unknown").
+- **Colors of lines are never used twice:** with more than `COLORS` goroutines, those that do the same share one, and the rest is gray. `Palette.lines` was searched so that any two can be told apart, also by the color-blind and on the tinted bands. `palette.test.ts` only checks the contrast, so check the distances again when you change one.
+- **In a Svelte 3 component**, a variable that a function called from `$:` sets is not seen by the order of the reactive statements. Return the value and assign it in the statement. A store or variable that only a called function reads has to be named in the statement (`$: void [layout, top], draw()`).
 - **Browsers:** the app runs in the WebKit of the installed macOS. No lookbehind in regular expressions, no `color-mix`, no `roundRect`.
 
 ## Workflow conventions

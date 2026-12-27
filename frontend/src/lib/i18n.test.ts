@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { TOUR_TARGETS } from './guide'
 import { t, withColorWords } from './i18n'
+import { VIEWS } from './prefs'
 
 describe('t', () => {
   it('returns the dictionary for each language', () => {
@@ -16,12 +17,12 @@ describe('t', () => {
         : [prefix.slice(0, -1)]
     expect(keysOf(t('ko')).sort()).toEqual(keysOf(t('en')).sort())
   })
-  it('has a tour step for every target, in both languages and for both views', () => {
+  it('has a tour step for every target, in both languages and for every view', () => {
     for (const lang of ['en', 'ko'] as const) {
-      const [sequence, timeline] = [t(lang).tour('sequence'), t(lang).tour('timeline')]
-      expect(sequence).toHaveLength(TOUR_TARGETS.length)
-      expect(timeline).toHaveLength(TOUR_TARGETS.length)
-      expect(sequence.map((s, i) => s.body === timeline[i].body)).toEqual([true, false, true, true])
+      const tours = VIEWS.map((v) => t(lang).tour(v))
+      // Only the step about the picture is different.
+      expect(TOUR_TARGETS.map((_, i) => new Set(tours.map((steps) => steps[i].body)).size)).toEqual([1, VIEWS.length, 1, 1])
+      expect(tours.map((steps) => steps.length)).toEqual(VIEWS.map(() => TOUR_TARGETS.length))
     }
   })
   it('info interpolates counts and duration', () => {

@@ -2,13 +2,12 @@
   import { traceStore } from '../stores/trace'
   import { prefs } from '../stores/prefs'
   import { laneName } from '../lib/lanes'
-  import type { ViewKind } from '../lib/prefs'
+  import { VIEWS, type ViewKind } from '../lib/prefs'
 
   export let view: ViewKind // the one that is shown
 
   const { sequence, selected } = traceStore
   const { dict, picture } = prefs
-  const VIEWS: ViewKind[] = ['sequence', 'timeline']
 
   // In alphabetical order, or no one finds anything in a long list.
   $: lanes = [...($sequence?.list ?? [])]
@@ -18,11 +17,11 @@
 
 <div class="tabs" data-tour="views">
   {#each VIEWS as v}
-    <button aria-pressed={view === v} disabled={v === 'sequence' && !$sequence} title={v === 'sequence' && !$sequence ? $dict.crowded : undefined} on:click={() => picture.set(v)}>
+    <button aria-pressed={view === v} disabled={v !== 'timeline' && !$sequence} title={v !== 'timeline' && !$sequence ? $dict.crowded : undefined} on:click={() => picture.set(v)}>
       <b>{$dict.views[v][0]}</b><span>{$dict.views[v][1]}</span>
     </button>
   {/each}
-  {#if view === 'sequence'}
+  {#if view !== 'timeline'}
     <label>
       {$dict.focus}
       <select value={$selected} on:change={(e) => traceStore.select(e.currentTarget.value)}>
