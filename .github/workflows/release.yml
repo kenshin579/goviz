@@ -25,6 +25,11 @@ jobs:
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Set the app version from the tag
+        # wails.json keeps 0.0.0 for local builds; Wails has no version flag.
+        run: |
+          jq --arg v "${GITHUB_REF_NAME#v}" '.info.productVersion = $v' wails.json > wails.tmp.json
+          mv wails.tmp.json wails.json
       - name: Build (darwin/arm64)
         run: wails build -platform darwin/arm64
       - name: Ad-hoc sign the .app bundle
