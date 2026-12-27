@@ -175,13 +175,44 @@ type Frame struct {
 
 // Goroutine is one goroutine's full lifetime and timeline.
 type Goroutine struct {
-	ID        int64      `json:"id"`
-	Name      string     `json:"name"`             // best-effort start function, may be ""
+	ID   int64  `json:"id"`
+	Name string `json:"name"` // best-effort start function, may be ""
+	// Label is what to call it, the way the program does: "worker" for go worker(jobs),
+	// "run:17" for a function literal on line 17 of run, "func:17" for one in a test. It is
+	// "" when nothing is known.
+	// Package naming fills it in.
+	Label string `json:"label,omitempty"`
+	// Nth numbers the goroutines of one Run that have the same Label, from 1. It is 0
+	// when there is only one.
+	Nth       int        `json:"nth,omitempty"`
 	Parent    int64      `json:"parent,omitempty"` // creator, 0 if created before the trace
 	CreatedAt Time       `json:"createdAt"`
 	EndedAt   Time       `json:"endedAt"` // 0 if it never ended within the trace
 	Intervals []Interval `json:"intervals"`
 	Regions   []Region   `json:"regions,omitempty"`
+}
+
+// Run is a part of the trace to look at on its own: one test, or the whole program.
+type Run struct {
+	// Name is the test, or "main". It is "" when the trace does not show main.
+	Name string `json:"name"`
+	// Goroutines are those that ran code of the program itself, in the order they
+	// appear. The one the run began with comes first. Others, of the runtime or a
+	// library, are in no run.
+	Goroutines []int64 `json:"goroutines"`
+	Start      Time    `json:"start"`
+	End        Time    `json:"end"`
+}
+
+// SourceFile is a file of the traced program that some Site is in.
+type SourceFile struct {
+	Path string `json:"path"` // as in Frame.File
+	Text string `json:"text"`
+	// Missing is set when the file was not found. Text is then empty.
+	Missing bool `json:"missing,omitempty"`
+	// Changed is set when the file cannot be what the program was built from: some
+	// function is not where the trace says. Lines may then be off.
+	Changed bool `json:"changed,omitempty"`
 }
 
 // EdgeCategory is the inferred synchronization mechanism behind a causal edge.
@@ -219,6 +250,11 @@ type TraceSummary struct {
 	// Objects are what Event.Object points to. Objects[0] is empty. Package naming
 	// fills them in, from the source code of the traced program.
 	Objects []SyncObject `json:"objects,omitempty"`
+	// Runs are the parts to look at one at a time, tests first. There is always one.
+	// Package runs fills them in.
+	Runs []Run `json:"runs"`
+	// Files is the code Sites are in. Package source fills it in.
+	Files []SourceFile `json:"files"`
 	// Stacks are what Event.Stack and Event.ByStack point to, innermost call first.
 	// Stacks[0] is empty. Views get Sites instead, so these stay on the Go side.
 	Stacks [][]Frame `json:"-"`

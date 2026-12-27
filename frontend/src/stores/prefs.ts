@@ -10,6 +10,7 @@ import {
   type StorageLike,
 } from '../lib/prefs'
 import { t, type Dict } from '../lib/i18n'
+import type { Pace } from '../lib/playback'
 import { makePalette, type Palette } from '../lib/palette'
 
 export interface PrefsStore {
@@ -17,6 +18,7 @@ export interface PrefsStore {
   theme: Writable<Theme>
   guide: Writable<GuideVariant>
   loop: Writable<boolean>
+  pace: Writable<Pace>
   labels: Writable<boolean | null>
   cb: Writable<boolean>
   sys: Writable<boolean>
@@ -67,6 +69,7 @@ export function createPrefsStore(
     theme,
     guide: persisted<GuideVariant>(KEYS.guide, p.guide),
     loop: persisted<boolean>(KEYS.loop, p.loop),
+    pace: persisted<Pace>(KEYS.pace, p.pace),
     labels: persisted<boolean | null>(KEYS.labels, p.labels),
     cb,
     sys: persisted<boolean>(KEYS.sys, p.sys),

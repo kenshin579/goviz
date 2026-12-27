@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupGoroutines } from './grouping'
+import { bigGroups, groupGoroutines, stillClosed } from './grouping'
 import type { Goroutine } from './types'
 
 function g(id: number, name: string): Goroutine {
@@ -33,5 +33,40 @@ describe('groupGoroutines', () => {
     expect(groups[0].members).toHaveLength(1)
     expect(groups[1].members).toHaveLength(1)
     expect(groups[0].key).not.toBe(groups[1].key)
+  })
+
+  it('goes by what goroutines are called, not by the function they began with', () => {
+    const [a, b, c] = [g(1, 'main.run.func1'), g(2, 'main.run.func1'), g(3, 'sync.(*WaitGroup).Go.func1')]
+    const groups = groupGoroutines([{ ...a, label: 'worker' }, { ...b, label: 'printer' }, { ...c, label: 'worker' }])
+    expect(groups.map((gr) => [gr.name, gr.members.map((m) => m.id)])).toEqual([
+      ['worker', [1, 3]],
+      ['printer', [2]],
+    ])
+  })
+})
+
+describe('bigGroups', () => {
+  it('has the groups with too many members to look at', () => {
+    const many = (n: number, name: string) => Array.from({ length: n }, (_, i) => g(i, name))
+    expect(bigGroups([...many(50, 'some'), ...many(51, 'many')])).toEqual(['many'])
+  })
+})
+
+describe('stillClosed', () => {
+  const called = (labels: string[]) => labels.map((label, i) => ({ ...g(i, ''), label }))
+
+  it('follows closed groups to their new names, and leaves open ones open', () => {
+    const before = called(['run:14', 'run:14', 'run:20', 'run:20'])
+    const after = called(['worker', 'worker', 'printer', 'printer'])
+    expect([...stillClosed(new Set(['run:14']), before, after)]).toEqual(['run:14', 'worker'])
+  })
+
+  it('keeps groups that are not shown at the moment', () => {
+    expect([...stillClosed(new Set(['runtime.bgsweep']), called(['a']), called(['b']))]).toEqual(['runtime.bgsweep'])
+  })
+
+  it('closes what a closed group is now part of', () => {
+    const closed = stillClosed(new Set(['run:20']), called(['run:14', 'run:20', 'main']), called(['worker', 'worker', 'main']))
+    expect([...closed]).toEqual(['run:20', 'worker'])
   })
 })

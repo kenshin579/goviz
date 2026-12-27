@@ -6,8 +6,8 @@ const rect = (left: number, top: number, width: number, height: number) => ({
 })
 
 describe('TOUR_TARGETS', () => {
-  it('walks timeline → header → graph → legend (mockup order)', () => {
-    expect([...TOUR_TARGETS]).toEqual(['timeline', 'header', 'graph', 'legend'])
+  it('goes through the panels and ends at the transport bar', () => {
+    expect([...TOUR_TARGETS]).toEqual(['timeline', 'graph', 'code', 'transport'])
   })
 })
 
@@ -29,7 +29,12 @@ describe('placeTour', () => {
     const { pop } = placeTour(rect(1150, 50, 40, 40), 1200, 800)
     expect(pop.x).toBe(1200 - POP_W - 24)
   })
-  it('falls back inside the target when neither side fits', () => {
+  it('goes to the left of a tall target when there is room', () => {
+    const { pop } = placeTour(rect(800, 40, 400, 700), 1200, 800)
+    expect(pop.x + POP_W).toBeLessThanOrEqual(800)
+    expect(pop.y).toBe(54)
+  })
+  it('falls back inside the target when no side fits', () => {
     const { pop } = placeTour(rect(0, 10, 300, 780), 1200, 800)
     expect(pop.y).toBeGreaterThanOrEqual(12)
     expect(pop.y + POP_H).toBeLessThanOrEqual(800)

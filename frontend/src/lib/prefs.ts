@@ -1,5 +1,6 @@
 // Persistent user preferences: types, defaults, and (de)serialization against a
 // localStorage-like store. Pure — the Svelte store wrapper lives in stores/prefs.ts.
+import type { Pace } from './playback'
 
 export type Lang = 'en' | 'ko'
 export type Theme = 'dark' | 'light'
@@ -10,9 +11,10 @@ export interface Prefs {
   theme: Theme
   guide: GuideVariant
   loop: boolean
-  labels: boolean | null // null = defer to guide style (inline shows labels)
+  pace: Pace
+  labels: boolean | null // null = no choice made, see effectiveLabels
   cb: boolean // colorblind-friendly palette
-  sys: boolean // show system goroutines
+  sys: boolean // show goroutines of the runtime and of libraries
   onboarded: boolean // first-run guide already shown
 }
 
@@ -21,6 +23,7 @@ export const KEYS = {
   theme: 'goviz.theme',
   guide: 'goviz.guide',
   loop: 'goviz.loop',
+  pace: 'goviz.pace',
   labels: 'goviz.labels',
   cb: 'goviz.cb',
   sys: 'goviz.sys',
@@ -53,6 +56,7 @@ export function loadPrefs(storage: StorageLike | null, navLang?: string): Prefs 
     theme: theme === 'light' ? 'light' : 'dark',
     guide: guide === 'callouts' || guide === 'inline' ? guide : 'tour',
     loop: bool(KEYS.loop),
+    pace: get(KEYS.pace) === 'time' ? 'time' : 'event',
     labels: labels === null ? null : labels === 'true',
     cb: bool(KEYS.cb),
     sys: bool(KEYS.sys),
@@ -75,6 +79,11 @@ export function savePref(storage: StorageLike | null, key: PrefKey, value: strin
   }
 }
 
-export function effectiveLabels(labels: boolean | null, guide: GuideVariant): boolean {
-  return labels ?? guide === 'inline'
+// A graph with no more nodes than this has room for their names.
+export const FEW_NODES = 20
+
+// effectiveLabels is whether the graph shows names: always when there are few nodes, else
+// as chosen. Without a choice the guide style with hints does.
+export function effectiveLabels(labels: boolean | null, guide: GuideVariant, nodes = Infinity): boolean {
+  return nodes <= FEW_NODES || (labels ?? guide === 'inline')
 }

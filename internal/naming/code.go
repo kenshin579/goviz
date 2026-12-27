@@ -9,40 +9,14 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/kenshin579/goviz/internal/model"
+	"github.com/kenshin579/goviz/internal/source"
 )
-
-// Source returns the Go files of directory dir by file name, nil if there are none.
-type Source func(dir string) map[string][]byte
-
-// Disk is the Source that reads the files where the trace says they are. A trace
-// can come from anyone, so it only looks at Go files and never at a network path.
-func Disk(dir string) map[string][]byte {
-	if !filepath.IsAbs(dir) || strings.HasPrefix(dir, "//") || strings.HasPrefix(dir, `\\`) {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil // built elsewhere, moved or deleted
-	}
-	files := map[string][]byte{}
-	for _, e := range entries {
-		if !e.Type().IsRegular() || path.Ext(e.Name()) != ".go" {
-			continue
-		}
-		if b, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil {
-			files[e.Name()] = b
-		}
-	}
-	return files
-}
 
 // function is a function in the source: a declared one or a literal inside one.
 type function struct {
@@ -112,7 +86,7 @@ type code struct {
 // load parses and type-checks every package that has a line in stacks. Imports are
 // not followed, so it needs neither the Go command nor the dependencies: types from
 // other packages stay unknown, but names still lead to their declarations.
-func load(stacks [][]model.Frame, src Source) *code {
+func load(stacks [][]model.Frame, read source.Reader) *code {
 	c := &code{
 		fset: token.NewFileSet(),
 		info: &types.Info{
@@ -160,7 +134,7 @@ func load(stacks [][]model.Frame, src Source) *code {
 	pkgs := map[string]*pkg{} // by directory and package name, as p and p_test share one
 	names := imports{}
 	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
-		text := src(dir)
+		text := read(dir)
 		// Files for other platforms declare the same things. The first declaration
 		// wins, so start with the files that were built for sure.
 		order := slices.SortedFunc(maps.Keys(text), func(a, b string) int {
@@ -424,17 +398,11 @@ var literal = regexp.MustCompile(`\.func\d+((?:\.\d+)*)`)
 // declared function decl: 0 for main.F, 1 for main.F.func1, 2 for main.F.func1.2. ok
 // is false when the name is not about decl.
 func literalDepth(name, decl string) (depth int, ok bool) {
-	for i := strings.LastIndex(name, "."+decl); i >= 0; i = strings.LastIndex(name[:i], "."+decl) {
-		rest := name[i+1+len(decl):]
-		if rest != "" && !strings.ContainsAny(rest[:1], ".[-") {
-			continue
-		}
-		if m := literal.FindAllStringSubmatch(rest, -1); m != nil {
-			depth = len(m) + strings.Count(m[len(m)-1][1], ".")
-		}
-		return depth, true
+	rest, ok := source.In(name, decl)
+	if m := literal.FindAllStringSubmatch(rest, -1); m != nil {
+		depth = len(m) + strings.Count(m[len(m)-1][1], ".")
 	}
-	return 0, false
+	return depth, ok
 }
 
 // find returns the function f is in, nil when its source is missing or no longer

@@ -51,9 +51,10 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 	}
 
 	builders := map[int64]*gobuilder{}
-	var edges []model.CausalEdge
+	// What is always in the JSON starts out empty, not nil: null would break the views.
+	edges := []model.CausalEdge{}
+	events := []model.Event{}
 	var logs []model.Log
-	var events []model.Event
 	stacks := newStackTable()
 	procs := 0
 	tasks := map[uint64]*model.Task{}
@@ -63,7 +64,7 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 	get := func(id int64) *gobuilder {
 		b := builders[id]
 		if b == nil {
-			b = &gobuilder{g: model.Goroutine{ID: id}}
+			b = &gobuilder{g: model.Goroutine{ID: id, Intervals: []model.Interval{}}}
 			builders[id] = b
 		}
 		return b

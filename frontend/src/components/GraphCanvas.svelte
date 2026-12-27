@@ -11,8 +11,7 @@
     type Simulation,
   } from 'd3-force'
   import { traceStore } from '../stores/trace'
-  import { visibleGoroutines } from '../lib/filter'
-  import type { GraphNode, GraphLink } from '../lib/graphModel'
+  import { keepInside, type GraphNode, type GraphLink } from '../lib/graphModel'
   import { stateAt, activeEdges } from '../lib/activeAt'
   import { goroutineLabel, taskColor } from '../lib/format'
   import { clusterByTask, convexHull } from '../lib/graphCluster'
@@ -25,12 +24,11 @@
   import { collapseGraph } from '../lib/graphCollapse'
   import { groupGoroutines } from '../lib/grouping'
   import { prefs } from '../stores/prefs'
-  import { effectiveLabels } from '../lib/prefs'
+  import { effectiveLabels, FEW_NODES } from '../lib/prefs'
 
-  const { summary, playhead, showSystem, selectedId, collapsedGroups, toggleGroup } = traceStore
+  const { view, playhead, selectedId, collapsedGroups, toggleGroup } = traceStore
   const { dict, palette, labels, guide } = prefs
 
-  $: showLabels = effectiveLabels($labels, $guide)
 
   let container: HTMLDivElement
   let canvas: HTMLCanvasElement
@@ -54,17 +52,18 @@
   let animId = 0
 
   // Rebuild the graph + simulation ONLY when the visible node set changes
-  // (summary or filter) — never on playhead, so the layout stays stable.
-  $: rebuild($summary ? visibleGoroutines($summary, $showSystem) : [], $summary?.edges ?? [], $collapsedGroups)
+  // (the view of the trace) — never on playhead, so the layout stays stable.
+  $: nodeCount = rebuild($view?.goroutines ?? [], $view?.edges ?? [], $collapsedGroups)
+  $: showLabels = effectiveLabels($labels, $guide, nodeCount)
 
-  function rebuild(goroutines: Goroutine[], edges: CausalEdge[], collapsedKeys: Set<string>) {
+  function rebuild(goroutines: Goroutine[], edges: CausalEdge[], collapsedKeys: Set<string>): number {
     goroutineById = new Map(goroutines.map((g) => [g.id, g]))
     const collapsed = collapseGraph(goroutines, edges, groupGoroutines(goroutines), collapsedKeys)
     nodes = collapsed.nodes
     links = collapsed.links
     remap = collapsed.remap
     nodeById = new Map(nodes.map((n) => [n.id, n]))
-    const known = new Set(($summary?.tasks ?? []).map((t) => t.id))
+    const known = new Set(($view?.tasks ?? []).map((t) => t.id))
     const clusters = clusterByTask(goroutines, known)
     // Cluster only individual nodes; super-nodes carry no task cluster (excluded from hulls).
     for (const n of nodes) n.cluster = n.group ? undefined : clusters.get(n.id)
@@ -79,16 +78,22 @@
     sim?.stop()
     if (nodes.length === 0) {
       draw()
-      return
+      return 0
     }
+    // A few nodes are spread out more, wider than high, so that their names have room.
+    const few = nodes.length <= FEW_NODES
     sim = forceSimulation<GraphNode>(nodes)
-      .force('charge', forceManyBody().strength(-120))
-      .force('link', forceLink<GraphNode, GraphLink>(links).id((d) => d.id).distance(60))
+      .force('charge', forceManyBody().strength(few ? -420 : -120))
+      .force('link', forceLink<GraphNode, GraphLink>(links).id((d) => d.id).distance(few ? 100 : 60))
       .force('center', forceCenter(cssWidth / 2, cssHeight / 2))
-      .force('collide', forceCollide(16))
+      .force('collide', forceCollide(few ? 26 : 16))
       .force('cx', forceX<GraphNode>((n) => (n.cluster != null ? clusterSeeds.get(n.cluster)!.x : cssWidth / 2)).strength((n) => (n.cluster != null ? 0.2 : 0.03)))
-      .force('cy', forceY<GraphNode>((n) => (n.cluster != null ? clusterSeeds.get(n.cluster)!.y : cssHeight / 2)).strength((n) => (n.cluster != null ? 0.2 : 0.03)))
-      .on('tick', draw)
+      .force('cy', forceY<GraphNode>((n) => (n.cluster != null ? clusterSeeds.get(n.cluster)!.y : cssHeight / 2)).strength((n) => (n.cluster != null ? 0.2 : few ? 0.16 : 0.1)))
+      .on('tick', () => {
+        keepInside(nodes, cssWidth, cssHeight, few ? 70 : 0)
+        draw()
+      })
+    return nodes.length
   }
 
   // Spawn comets when the playhead moves FORWARD across edge fire times.
@@ -99,8 +104,8 @@
       prevT = t
       return
     }
-    if (t > prevT && $summary) {
-      for (const e of edgesCrossed($summary.edges, prevT, t)) {
+    if (t > prevT && $view) {
+      for (const e of edgesCrossed($view.edges, prevT, t)) {
         if (comets.length >= MAX_PARTICLES) break
         const a = nodeById.get(remap.get(e.from) ?? e.from)
         const b = nodeById.get(remap.get(e.to) ?? e.to)
@@ -128,7 +133,7 @@
   }
 
   // Redraw (recolor + comets) on time/selection change. Does NOT touch the sim.
-  $: chain = $summary && $selectedId !== null ? causalNeighbors($summary.edges, $selectedId) : null
+  $: chain = $view && $selectedId !== null ? causalNeighbors($view.edges, $selectedId) : null
   $: void [$playhead, $selectedId, $palette, showLabels], draw()
 
   function draw() {
@@ -151,7 +156,7 @@
       if (arr) arr.push(n)
       else byCluster.set(n.cluster, [n])
     }
-    const taskName = new Map<number, string>(($summary?.tasks ?? []).map((t) => [t.id, t.name]))
+    const taskName = new Map<number, string>(($view?.tasks ?? []).map((t) => [t.id, t.name]))
     for (const [cid, members] of byCluster) {
       ctx.globalAlpha = chain && !members.some((n) => chain.has(n.id)) ? $palette.ghost : 1
       const pts = members.map((n) => [n.x!, n.y!] as [number, number])
@@ -183,9 +188,9 @@
     }
 
     const t = $playhead
-    const span = $summary ? $summary.endTime - $summary.startTime : 0
+    const span = $view ? $view.endTime - $view.startTime : 0
     const win = span * 0.03
-    const active = !chain && $summary ? new Set(activeEdges($summary.edges, t, win).map((e) => `${e.from}->${e.to}`)) : new Set<string>()
+    const active = !chain && $view ? new Set(activeEdges($view.edges, t, win).map((e) => `${e.from}->${e.to}`)) : new Set<string>()
 
     // Edges first (under nodes). When a node is selected, focus mode emphasizes
     // the selected node's incident (chain) edges and ghosts the rest; otherwise
@@ -328,7 +333,7 @@
       const s = best.l.source as unknown as GraphNode
       const t = best.l.target as unknown as GraphNode
       const ids = (n: GraphNode) => n.group?.memberIds ?? [n.id]
-      const objects = $summary ? wokenThrough($summary, ids(s), ids(t)) : []
+      const objects = $view ? wokenThrough($view, ids(s), ids(t)) : []
       tip = { text: edgeTooltip(best.l.category, objects, labelOf(s.id), labelOf(t.id), $dict), x: px, y: py }
     } else {
       tip = null

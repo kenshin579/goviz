@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildGraphModel } from './graphModel'
+import { buildGraphModel, keepInside, type GraphNode } from './graphModel'
 import type { Goroutine, CausalEdge } from './types'
 
 const goroutines: Goroutine[] = [
@@ -31,5 +31,22 @@ describe('buildGraphModel', () => {
     const m = buildGraphModel([], edges)
     expect(m.nodes).toEqual([])
     expect(m.links).toEqual([])
+  })
+})
+
+describe('keepInside', () => {
+  const at = (x: number, y: number): GraphNode => ({ id: 1, label: '', x, y })
+  it('moves only what is outside, and as little as it can', () => {
+    const nodes = [at(50, 50), at(-20, 50), at(500, 500)]
+    keepInside(nodes, 200, 100)
+    expect(nodes.map((n) => [n.x, n.y])).toEqual([[50, 50], [14, 50], [186, 86]])
+  })
+  it('leaves room for names on the right', () => {
+    const nodes = [at(500, 50)]
+    keepInside(nodes, 200, 100, 70)
+    expect(nodes[0].x).toBe(116)
+  })
+  it('takes nodes that have no place yet', () => {
+    expect(() => keepInside([{ id: 1, label: '' }], 200, 100)).not.toThrow()
   })
 })

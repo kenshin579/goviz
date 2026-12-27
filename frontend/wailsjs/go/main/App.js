@@ -6,10 +6,14 @@ export function LoadSampleTrace() {
   return window['go']['main']['App']['LoadSampleTrace']();
 }
 
-export function OpenTrace(arg1) {
-  return window['go']['main']['App']['OpenTrace'](arg1);
+export function OpenTrace(arg1, arg2) {
+  return window['go']['main']['App']['OpenTrace'](arg1, arg2);
 }
 
 export function OpenTraceDialog() {
   return window['go']['main']['App']['OpenTraceDialog']();
+}
+
+export function PickSourceFolder(arg1) {
+  return window['go']['main']['App']['PickSourceFolder'](arg1);
 }

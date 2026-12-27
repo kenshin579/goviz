@@ -1,33 +1,29 @@
-// Real-time playback advance for the timeline playhead.
+import { positionAt, timeAt, type Track } from './steps'
 
-// At 1x speed, the entire trace span plays over BASE_PLAY_MS of wall-clock time.
-export const BASE_PLAY_MS = 4000
+// Pace is what playback goes by. With "event" every event takes equally long, so that a
+// microsecond with much in it can be followed. With "time" the clock runs evenly.
+export type Pace = 'event' | 'time'
+
+export const EVENT_MS = 800 // for one event, at 1x
+export const TIME_MS = 15000 // for a whole run, at 1x
 
 export interface Advance {
-  time: number // new playhead time (trace ns), clamped to [startTime, endTime]
-  atEnd: boolean // true once the playhead reaches endTime
+  position: number
+  atEnd: boolean
 }
 
-// nextPlayhead advances `current` by `dtMs` of real time at `speed`, mapping the
-// whole [startTime, endTime] span onto baseMs of real time. Without loop the
-// result clamps to endTime (atEnd=true once reached); with loop it wraps the
-// overshoot back past startTime and never reports atEnd.
-export function nextPlayhead(
-  current: number,
-  dtMs: number,
-  speed: number,
-  startTime: number,
-  endTime: number,
-  baseMs: number = BASE_PLAY_MS,
-  loop: boolean = false,
-): Advance {
-  const span = endTime - startTime
-  if (span <= 0) return { time: endTime, atEnd: true }
-  const delta = (dtMs / baseMs) * span * speed
-  const next = current + delta
-  if (next >= endTime) {
-    if (loop) return { time: startTime + ((next - startTime) % span), atEnd: false }
-    return { time: endTime, atEnd: true }
+// advance moves a position on by dtMs of real time. At the end it stops, or with loop
+// goes on from the start.
+export function advance(t: Track, position: number, dtMs: number, speed: number, pace: Pace, loop = false): Advance {
+  const end = t.steps.length
+  let next: number
+  if (pace === 'event') {
+    next = position + (dtMs / EVENT_MS) * speed
+  } else {
+    const span = t.end - t.steps[0].time
+    const time = timeAt(t, position) + (dtMs / TIME_MS) * span * speed
+    next = positionAt(t, time)
   }
-  return { time: next, atEnd: false }
+  if (next < end) return { position: next, atEnd: false }
+  return loop ? { position: 0, atEnd: false } : { position: end, atEnd: true }
 }
