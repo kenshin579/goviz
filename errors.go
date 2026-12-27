@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"strings"
+
+	"github.com/kenshin579/goviz/internal/source"
 )
 
 // classifyOpenError maps a raw os/parse error from opening a trace into a short,
@@ -12,6 +14,8 @@ import (
 // raw library string is never shown to the user.
 func classifyOpenError(err error) string {
 	switch {
+	case errors.Is(err, source.ErrTooBig):
+		return "There are too many files in that folder. Choose the folder of the traced project itself."
 	case errors.Is(err, os.ErrNotExist):
 		return "Can't find that file — it may have been moved or deleted."
 	case errors.Is(err, os.ErrPermission):

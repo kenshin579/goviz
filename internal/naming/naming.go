@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/kenshin579/goviz/internal/model"
+	"github.com/kenshin579/goviz/internal/source"
 )
 
 type namer struct {
@@ -58,19 +59,21 @@ type wait struct {
 	ref           int // -1 is unknown
 }
 
-// Name fills in sum.Objects and the Object, Op and ByOp of its events, reading the
-// traced program's source from src.
-func Name(sum *model.TraceSummary, src Source) {
-	n := newNamer(sum, src)
+// Name fills in sum.Objects, the Object, Op and ByOp of its events and the Label of its
+// goroutines, reading the traced program's source from read. Goroutines are numbered
+// within sum.Runs.
+func Name(sum *model.TraceSummary, read source.Reader) {
+	n := newNamer(sum, read)
 	waits := n.waits()
 	n.match(waits)
 	n.write(waits)
+	n.label()
 }
 
-func newNamer(sum *model.TraceSummary, src Source) *namer {
+func newNamer(sum *model.TraceSummary, read source.Reader) *namer {
 	n := &namer{
 		sum:    sum,
-		code:   load(sum.Stacks, src),
+		code:   load(sum.Stacks, read),
 		last:   map[int64][]frame{},
 		halted: map[int64]bool{},
 		calls:  map[callKey]int{},

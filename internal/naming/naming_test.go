@@ -17,12 +17,13 @@ import (
 	"github.com/kenshin579/goviz/internal/model"
 	"github.com/kenshin579/goviz/internal/naming"
 	"github.com/kenshin579/goviz/internal/parse"
+	"github.com/kenshin579/goviz/internal/source"
 )
 
 // here reads the source of these tests, also when they are built with -trimpath.
 func here(string) map[string][]byte {
 	dir, _ := os.Getwd()
-	return naming.Disk(dir)
+	return source.Disk(dir)
 }
 
 // record traces f and names what it waits for.
@@ -960,7 +961,7 @@ func TestOneFunctionInTwoFiles(t *testing.T) {
 }
 
 func TestNoNamesWithoutTheRightSource(t *testing.T) {
-	for name, src := range map[string]naming.Source{
+	for name, src := range map[string]source.Reader{
 		"no source": func(string) map[string][]byte { return nil },
 		"broken": func(string) map[string][]byte { // in another file, but that may set the same fields
 			files := here("")
@@ -992,26 +993,5 @@ func TestNoNamesWithoutTheRightSource(t *testing.T) {
 				t.Error("no wait to receive")
 			}
 		})
-	}
-}
-
-func TestDiskReadsOnlyLocalGoFiles(t *testing.T) {
-	dir := t.TempDir()
-	for _, f := range []string{"a.go", "a.txt"} {
-		if err := os.WriteFile(dir+"/"+f, []byte("package a"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Mkdir(dir+"/dir.go", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if files := naming.Disk(dir); len(files) != 1 || string(files["a.go"]) != "package a" {
-		t.Errorf("got %q", files)
-	}
-	t.Chdir(dir)
-	for _, bad := range []string{".", "", "/no/such/dir", "/" + dir, `\\host\share`} {
-		if files := naming.Disk(bad); files != nil {
-			t.Errorf("Disk(%q) read %q", bad, files)
-		}
 	}
 }

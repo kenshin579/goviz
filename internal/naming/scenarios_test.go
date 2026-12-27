@@ -403,9 +403,9 @@ func scenarioFieldAssignedAgain() {
 	}
 }
 
-type source struct{ out chan int }
+type emitter struct{ out chan int }
 
-func (s *source) run() {
+func (s *emitter) run() {
 	for i := range 3 {
 		nap()
 		s.out <- i
@@ -413,7 +413,7 @@ func (s *source) run() {
 	close(s.out)
 }
 
-func drain(s *source) {
+func drain(s *emitter) {
 	out := s.out
 	note("out", out)
 	for range out {
@@ -423,10 +423,10 @@ func drain(s *source) {
 
 // Nothing in the trace shows that a function returned and was called again.
 func scenarioCalledAgain() {
-	a, b := &source{make(chan int)}, &source{make(chan int)}
+	a, b := &emitter{make(chan int)}, &emitter{make(chan int)}
 	go a.run()
 	go b.run()
-	for _, s := range []*source{a, b} {
+	for _, s := range []*emitter{a, b} {
 		drain(s)
 	}
 }

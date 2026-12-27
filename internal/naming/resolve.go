@@ -39,7 +39,7 @@ type ref struct {
 	// the one to show.
 	level int
 	// source is where a channel comes from, as far as it says who can send on it.
-	source source
+	source channelSource
 }
 
 // far is the level of a goroutine from before the trace that is not main. One that a
@@ -57,12 +57,12 @@ func (n *namer) outermost(m moment) int {
 	return far
 }
 
-type source int
+type channelSource int
 
 const (
-	unknownSource source = iota
-	timerSource          // time.After, a ticker: the runtime sends, not a goroutine
-	otherSource          // make, a context: only goroutines send or close
+	unknownSource channelSource = iota
+	timerSource                 // time.After, a ticker: the runtime sends, not a goroutine
+	otherSource                 // make, a context: only goroutines send or close
 )
 
 type refID struct {
@@ -164,7 +164,7 @@ func (c *code) pos(id *ast.Ident) token.Pos {
 }
 
 // source tells what can send on the channel e, given its root and path.
-func (c *code) source(e ast.Expr, root *ast.Ident, path string) source {
+func (c *code) source(e ast.Expr, root *ast.Ident, path string) channelSource {
 	switch {
 	case strings.HasSuffix(path, ".C"): // of a time.Timer or time.Ticker
 		return timerSource
@@ -186,7 +186,7 @@ func (c *code) source(e ast.Expr, root *ast.Ident, path string) source {
 	return first
 }
 
-func (c *code) madeBy(e ast.Expr) source {
+func (c *code) madeBy(e ast.Expr) channelSource {
 	call, ok := e.(*ast.CallExpr)
 	if !ok {
 		return unknownSource
