@@ -19,7 +19,10 @@ type static struct {
 
 // origin is the variable static found, with the name it has there. key is "" when the
 // source alone does not settle it.
-type origin struct{ key, name string }
+type origin struct {
+	key, name string
+	own       bool // like ref.own
+}
 
 // static finds the variable behind e plus tail in fn without looking at the trace.
 func (c *code) static(fn *function, e ast.Expr, tail string, depth int) origin {
@@ -47,7 +50,7 @@ func (c *code) origin(fn *function, e ast.Expr, tail string, depth int) origin {
 	}
 	name := root.Name + path
 	if t := c.single(v); t != "" {
-		return origin{"field " + t + path, name}
+		return origin{key: "field " + t + path, name: name}
 	}
 	for fn != nil && !fn.contains(v) {
 		fn = fn.outer
@@ -63,7 +66,7 @@ func (c *code) origin(fn *function, e ast.Expr, tail string, depth int) origin {
 		if !c.runsOnce(fn) {
 			return origin{}
 		}
-		return origin{fmt.Sprintf("variable %d %d %s", v.Pos(), version, path), name}
+		return origin{fmt.Sprintf("variable %d %d %s", v.Pos(), version, path), name, c.own(v, path)}
 	}
 
 	calls, bound, known := c.callers(fn)
@@ -113,8 +116,18 @@ func (c *code) callers(fn *function) (calls []*ast.CallExpr, bound []*ast.Select
 		_, name := method(call)
 		return []*ast.CallExpr{call}, nil, call.Fun == ast.Expr(l) || name == "Go"
 	}
-	known = true
-	for _, id := range c.uses[c.info.Defs[fn.node.(*ast.FuncDecl).Name]] {
+	name := fn.node.(*ast.FuncDecl).Name
+	f := c.info.Defs[name]
+	// Calls from other packages and through an interface are not among its uses.
+	known = !name.IsExported() || f.Pkg().Name() == "main"
+	if fn.recv != nil {
+		for o := range c.uses {
+			if m, ok := o.(*types.Func); ok && m.Name() == name.Name && m.Signature().Recv() != nil && types.IsInterface(m.Signature().Recv().Type()) {
+				known = false
+			}
+		}
+	}
+	for _, id := range c.uses[f] {
 		var e ast.Expr = id
 		s, isMethod := c.parent[id].(*ast.SelectorExpr)
 		if isMethod {

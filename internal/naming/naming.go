@@ -24,11 +24,13 @@ type namer struct {
 	// to run when the trace started.
 	running bool
 
-	last  map[int64][]frame // the program's frames of each goroutine's last event
-	calls map[callKey]int
-	born  map[int64]birth
-	level map[int64]int // of the outermost frame, for goroutines started in the trace
-	nth   int
+	last map[int64][]frame // the program's frames of each goroutine's last event
+	// halted has the goroutines that last lost their processor in the middle of a line.
+	halted map[int64]bool
+	calls  map[callKey]int
+	born   map[int64]birth
+	level  map[int64]int // of the outermost frame, for goroutines started in the trace
+	nth    int
 
 	// Refs that are the same object form a tree, linked by up.
 	refs []ref
@@ -67,13 +69,14 @@ func Name(sum *model.TraceSummary, src Source) {
 
 func newNamer(sum *model.TraceSummary, src Source) *namer {
 	n := &namer{
-		sum:   sum,
-		code:  load(sum.Stacks, src),
-		last:  map[int64][]frame{},
-		calls: map[callKey]int{},
-		born:  map[int64]birth{},
-		level: map[int64]int{},
-		ids:   map[refID]int{},
+		sum:    sum,
+		code:   load(sum.Stacks, src),
+		last:   map[int64][]frame{},
+		halted: map[int64]bool{},
+		calls:  map[callKey]int{},
+		born:   map[int64]birth{},
+		level:  map[int64]int{},
+		ids:    map[refID]int{},
 	}
 	own, early := map[int64]bool{}, map[int64]bool{}
 	for _, e := range sum.Events {
@@ -98,16 +101,17 @@ func (n *namer) waits() []*wait {
 		switch e.Kind {
 		case model.EventCreate:
 			n.level[e.GoID] = 2 * far
-			if _, frames := n.split(e.ByStack, false); len(frames) > 0 {
-				m := n.enter(e.By, frames, false)
+			_, frames := n.split(e.ByStack, false)
+			if m := n.enter(e.By, e.ByStack, frames, false); len(frames) > 0 {
 				n.born[e.GoID] = birth{m, e.BySite}
 				n.level[e.GoID] = n.outermost(m) + len(frames)
 			}
 		case model.EventBlock, model.EventExisting:
 			if e.State == model.StateBlocked {
 				w := &wait{begin: e, ref: -1}
+				s := n.side(e.GoID, e.Stack, e.Kind == model.EventExisting)
 				if e.Site != 0 { // else it is no wait of the program itself
-					w.waiter = n.side(e.GoID, e.Stack, e.Kind == model.EventExisting)
+					w.waiter = s
 				}
 				waits := ends[w.waiter.op] != nil || w.waiter.op == model.OpSelect || w.waiter.op == model.OpSleep
 				if !waits || w.waiter.library != "" {
@@ -116,6 +120,10 @@ func (n *namer) waits() []*wait {
 				open[e.GoID] = w
 				all = append(all, w)
 			}
+		case model.EventYield:
+			_, frames := n.split(e.Stack, false)
+			n.enter(e.GoID, e.Stack, frames, true)
+			n.halted[e.GoID] = true
 		case model.EventWake:
 			w := open[e.GoID]
 			if w == nil {
@@ -138,28 +146,28 @@ func (n *namer) waits() []*wait {
 func (n *namer) side(g int64, stack int, existing bool) side {
 	act, frames := n.split(stack, existing)
 	s := side{action: act}
-	if s.kind == "" || s.library != "" {
-		return s
+	repeats := s.library != ""
+	switch s.op {
+	case model.OpSelect, model.OpSleep:
+	case model.OpSend, model.OpReceive:
+		if len(frames) > 0 && frames[0].fn != nil { // out <- <-in
+			f := frames[0]
+			repeats = repeats || len(n.code.operands(f.fn, f.line, send))+len(n.code.operands(f.fn, f.line, receive)) > 1
+		}
+	default:
+		repeats = true
 	}
-	var m moment
+	m := n.enter(g, stack, frames, repeats)
 	if act.wgGo {
-		b, ok := n.born[g]
-		if !ok {
-			return s
-		}
-		m = b.moment
-	} else {
-		if len(frames) == 0 {
-			return s
-		}
-		repeats := s.op != model.OpSend && s.op != model.OpReceive && s.op != model.OpSelect
-		m = n.enter(g, frames, repeats)
+		m = n.born[g].moment
 	}
-	if m.frames[0].fn == nil || s.inherited {
+	if s.kind == "" || s.library != "" || s.inherited || len(m.frames) == 0 || m.frames[0].fn == nil {
 		return s
 	}
 	for _, o := range n.code.operands(m.frames[0].fn, m.frames[0].line, act) {
-		u := use{o.op, n.id(n.resolve(m, 0, o.expr, o.tail))}
+		r := n.resolve(m, 0, o.expr, o.tail)
+		r.id.kind, r.like.kind = act.kind, act.kind
+		u := use{o.op, n.id(r)}
 		if !slices.Contains(s.uses, u) {
 			s.uses = append(s.uses, u)
 		}
@@ -203,19 +211,27 @@ func (n *namer) match(waits []*wait) {
 		}
 		w.decide(pairs[0])
 	}
-	// By now more is known to be the same object, which can leave only one way.
-	for _, o := range later {
-		var same []pair
-		for _, p := range o.pairs {
-			if p.waiter.ref < 0 || p.waker.ref < 0 || n.root(p.waiter.ref) != n.root(p.waker.ref) {
-				continue
+	// By now more is known to be the same object, which can leave only one way. The next
+	// best thing is the same variable, though maybe of another call.
+	for _, same := range []func(a, b int) bool{
+		func(a, b int) bool { return n.root(a) == n.root(b) },
+		func(a, b int) bool { return n.refs[a].own && n.refs[a].like == n.refs[b].like },
+	} {
+		for i, o := range later {
+			var found []pair
+			for _, p := range o.pairs {
+				if p.waiter.ref < 0 || p.waker.ref < 0 || !same(p.waiter.ref, p.waker.ref) {
+					continue
+				}
+				if len(found) == 0 || p.waiter.op != found[0].waiter.op || n.root(p.waiter.ref) != n.root(found[0].waiter.ref) {
+					found = append(found, p)
+				}
 			}
-			if len(same) == 0 || p.waiter.op != same[0].waiter.op || n.root(p.waiter.ref) != n.root(same[0].waiter.ref) {
-				same = append(same, p)
+			if len(found) == 1 {
+				n.join(found[0].waiter.ref, found[0].waker.ref)
+				o.w.decide(found[0])
+				later[i].pairs = nil
 			}
-		}
-		if len(same) == 1 {
-			o.w.decide(same[0])
 		}
 	}
 }
@@ -308,11 +324,7 @@ func (n *namer) write(waits []*wait) {
 	// The best name of an object is the one from the outermost function. Between those,
 	// "mu" is better than "c.L", and the one seen first better than a later one.
 	best := map[int]int{}
-	settled := map[int]bool{} // else it may be the same as another object
 	for i, r := range n.refs {
-		if r.id.nth == 0 {
-			settled[n.root(i)] = true
-		}
 		o, ok := best[n.root(i)]
 		if !ok || cmp.Or(cmp.Compare(r.level, n.refs[o].level), strings.Count(r.id.name, ".")-strings.Count(n.refs[o].id.name, ".")) < 0 {
 			best[n.root(i)] = i
@@ -324,7 +336,8 @@ func (n *namer) write(waits []*wait) {
 		library string
 	}
 	index := map[key]int{}
-	names := map[string][]int{}
+	names := map[model.SyncObject][]int{}
+	distinct := n.distinct()
 	n.sum.Objects = []model.SyncObject{{}}
 	for _, w := range waits {
 		k, o := key{-1, w.waiter.library}, model.SyncObject{Kind: model.ObjectLibrary, Name: w.waiter.library}
@@ -335,8 +348,8 @@ func (n *namer) write(waits []*wait) {
 		if (k != key{-1, ""}) && index[k] == 0 {
 			index[k] = len(n.sum.Objects)
 			n.sum.Objects = append(n.sum.Objects, o)
-			if settled[k.root] {
-				names[o.Name] = append(names[o.Name], index[k])
+			if distinct[k.root] {
+				names[o] = append(names[o], index[k])
 			}
 		}
 		if e := w.begin; e != nil {
@@ -346,13 +359,43 @@ func (n *namer) write(waits []*wait) {
 			e.Object, e.Op, e.ByOp = index[k], w.op, w.byOp
 		}
 	}
-	for name, objects := range names {
+	for object, objects := range names {
 		if len(objects) > 1 {
 			for i, o := range objects {
-				n.sum.Objects[o].Name = fmt.Sprintf("%s #%d", name, i+1)
+				n.sum.Objects[o].Name = fmt.Sprintf("%s #%d", object.Name, i+1)
 			}
 		}
 	}
+}
+
+// distinct returns the objects that are surely not the same as any other: they have a
+// name whose variable got a new object, and no other object may be that one.
+func (n *namer) distinct() map[int]bool {
+	type like struct{ version, root int }
+	likes := map[refID][]like{}
+	add := func(i int, r ref) (refID, like) {
+		k, l := r.like, like{r.like.version, n.root(i)}
+		k.version = 0
+		return k, l
+	}
+	for i, r := range n.refs {
+		if k, l := add(i, r); !slices.Contains(likes[k][max(0, len(likes[k])-8):], l) {
+			likes[k] = append(likes[k], l)
+		}
+	}
+	found := map[int]bool{}
+	for i, r := range n.refs {
+		if !r.own {
+			continue
+		}
+		k, l := add(i, r)
+		if !slices.ContainsFunc(likes[k], func(o like) bool {
+			return o.root != l.root && (o.version == l.version || o.version == anyVersion || l.version == anyVersion)
+		}) {
+			found[l.root] = true
+		}
+	}
+	return found
 }
 
 // label shortens the name of a channel that comes straight out of a call.

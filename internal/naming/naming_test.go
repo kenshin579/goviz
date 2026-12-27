@@ -41,7 +41,11 @@ func recordOnly(t *testing.T, f func()) *model.TraceSummary {
 	if err := trace.Start(&buf); err != nil {
 		t.Fatalf("trace.Start: %v", err)
 	}
-	f()
+	// In a goroutine of its own f is surely called only once. Otherwise much would stay
+	// open that has to be right here.
+	var wg sync.WaitGroup
+	wg.Go(f)
+	wg.Wait()
 	trace.Stop()
 	sum, err := parse.Parse(&buf)
 	if err != nil {
@@ -76,19 +80,43 @@ func bare(o model.SyncObject) string {
 	return name
 }
 
-// Whatever a goroutine waits for after a note must be that very thing: the same object
-// for the same address, another one for another address, and called what it should be.
+// Whatever a goroutine waits for after a note must be that very thing: another object for
+// another address, the same one for the same address, and called what it should be. Where
+// the source does not tell, the same address may have two objects, but not with numbers:
+// those would say that they are different.
 func TestNamesMatchAddresses(t *testing.T) {
-	for name, scenario := range map[string]func(){
-		"pool": scenarioPool, "replies": scenarioReplies, "assigned again": scenarioAssignedAgain,
-		"fields": scenarioFields, "deferred": scenarioDeferred, "generic": scenarioGeneric,
-		"contexts": scenarioContexts, "range over func": scenarioRangeFunc,
-		"inner names": scenarioInnerNames, "range once": scenarioRangeOnce,
+	for _, tt := range []struct {
+		name string
+		f    func()
+		open bool // the source does not tell
+	}{
+		{name: "pool", f: scenarioPool},
+		{name: "replies", f: scenarioReplies},
+		{name: "inner names", f: scenarioInnerNames},
+		{name: "range once", f: scenarioRangeOnce},
+		{name: "assigned again", f: scenarioAssignedAgain},
+		{name: "fields", f: scenarioFields},
+		{name: "deferred", f: scenarioDeferred},
+		{name: "generic", f: scenarioGeneric},
+		{name: "contexts", f: scenarioContexts},
+		{name: "range over func", f: scenarioRangeFunc},
+		{name: "field assigned again", f: scenarioFieldAssignedAgain, open: true},
+		{name: "called again", f: scenarioCalledAgain},
+		{name: "shadowed", f: scenarioShadowed},
+		{name: "replaced", f: scenarioReplaced},
+		{name: "changed outside", f: scenarioChangedOutside},
+		{name: "package variable", f: scenarioPackageVariable},
+		{name: "stays", f: scenarioStays},
+		{name: "quiet loops", f: scenarioQuietLoops},
+		{name: "returns early", f: scenarioReturnsEarly},
+		{name: "callback", f: scenarioCallback},
+		{name: "embedded", f: scenarioEmbedded},
+		{name: "same line", f: scenarioSameLine, open: true},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			checked := 0
 			for range 5 { // goroutines meet differently every time
-				checked += checkNotes(t, record(t, scenario))
+				checked += checkNotes(t, record(t, tt.f), tt.open)
 			}
 			if checked == 0 {
 				t.Fatal("nothing had to wait")
@@ -97,7 +125,7 @@ func TestNamesMatchAddresses(t *testing.T) {
 	}
 }
 
-func checkNotes(t *testing.T, sum *model.TraceSummary) (checked int) {
+func checkNotes(t *testing.T, sum *model.TraceSummary, open bool) (checked int) {
 	t.Helper()
 	notes := map[int64][]model.Log{}
 	for _, l := range sum.Logs {
@@ -121,7 +149,7 @@ func checkNotes(t *testing.T, sum *model.TraceSummary) (checked int) {
 		if name := bare(o); name != last.Category && !strings.HasSuffix(name, "."+last.Category) {
 			t.Errorf("line %d waits for %q, got %+v", at.Line, last.Category, o)
 		}
-		if other, ok := objects[last.Message]; ok && other != e.Object {
+		if other, ok := objects[last.Message]; ok && other != e.Object && (!open || sum.Objects[other] != o || strings.Contains(o.Name, "#")) {
 			t.Errorf("line %d: %s is both %+v and %+v", at.Line, last.Message, sum.Objects[other], o)
 		}
 		if other, ok := addresses[e.Object]; ok && other != last.Message {
@@ -151,6 +179,67 @@ func TestObjectsWithOneNameAreNumbered(t *testing.T) {
 	}
 	if !slices.Equal(names, []string{"alarm #1", "alarm #2", "alarm #3"}) {
 		t.Errorf("got %q", names)
+	}
+}
+
+type sink struct{}
+
+func (sink) Write(p []byte) (int, error) {
+	alarm := make(chan int)
+	sendLater(alarm)
+	if p[0] == 1 {
+		<-alarm
+	} else {
+		<-alarm
+	}
+	return len(p), nil
+}
+
+// Both waits could be of one call. But the goroutine was in the library in between, so
+// that called Write again.
+func TestCallsFromALibraryAreNumbered(t *testing.T) {
+	sum, evs := recordWaits(t, "sink", 2, func() {
+		r, w := io.Pipe()
+		go io.Copy(sink{}, r)
+		for i := range 2 {
+			_, _ = w.Write([]byte{byte(i + 1)})
+			time.Sleep(time.Millisecond)
+		}
+		_ = w.Close()
+	})
+	for i, e := range evs {
+		if o := sum.Objects[e.Object]; o.Name != fmt.Sprintf("alarm #%d", i+1) {
+			t.Errorf("got %+v", o)
+		}
+	}
+}
+
+type worker struct{ jobs chan int }
+
+func (w *worker) run() { <-w.jobs }
+
+// Nobody wakes these workers. That they share jobs is only in the source.
+func TestFieldFromAVariable(t *testing.T) {
+	jobs := make(chan int)
+	defer close(jobs)
+	sum := record(t, func() {
+		for range 3 {
+			w := &worker{jobs: jobs}
+			go w.run()
+		}
+		time.Sleep(20 * time.Millisecond)
+	})
+	found := map[int]bool{}
+	for _, e := range sum.Events {
+		if e.Kind == model.EventBlock && strings.Contains(sum.Sites[e.Site].Func, "worker") {
+			found[e.Object] = true
+			if o := sum.Objects[e.Object]; o.Name != "jobs" {
+				t.Errorf("got %+v", o)
+			}
+		}
+	}
+	if len(found) != 1 {
+		t.Errorf("got %d objects, want one", len(found))
 	}
 }
 
@@ -225,6 +314,38 @@ func TestSelectStaysOpenWhenItCouldBeEither(t *testing.T) {
 	for _, e := range evs {
 		if e.Object != 0 || e.Op != model.OpSelect || e.ByOp != model.OpSelect {
 			t.Errorf("got %+v with object %+v", e, sum.Objects[e.Object])
+		}
+	}
+}
+
+func selectsOne(spawn bool) {
+	a, b, c := make(chan int), make(chan int), make(chan int)
+	if spawn {
+		go func() {
+			nap()
+			select {
+			case a <- 1:
+			case c <- 1:
+			}
+		}()
+	}
+	select {
+	case <-a:
+	case <-b:
+	}
+}
+
+// Whether the goroutine was started by this very call is not sure, but both sides have a
+// case for the same variable, and only one.
+func TestSelectWithOneVariableInCommon(t *testing.T) {
+	sum, evs := recordWaits(t, "selectsOne", 3, func() {
+		for range 3 {
+			selectsOne(true)
+		}
+	})
+	for _, e := range evs {
+		if o := sum.Objects[e.Object]; bare(o) != "a" || e.Op != model.OpReceive || e.ByOp != model.OpSend {
+			t.Errorf("got %+v with object %+v", e, o)
 		}
 	}
 }
@@ -388,6 +509,7 @@ func TestGoroutinesFromBeforeTheTrace(t *testing.T) {
 		senders      [2]int64 // who wakes goroutines 2 and 3
 		send         []string // innermost first
 		want         string
+		objects      int
 	}{
 		// The two pairs of goroutines never meet, but there is only one server.
 		{"made once", `package main
@@ -405,9 +527,10 @@ type server struct{ in chan int }
 
 func (s *server) put()  { for { s.in <- 1 } } // send
 func (s *server) take() { for { <-s.in } }    // receive
-`, [2]int64{4, 5}, []string{"(*server).put"}, "s.in"},
+`, [2]int64{4, 5}, []string{"(*server).put"}, "s.in", 1},
 
-		// It is not known who made the servers, but main is further out than they are.
+		// It is not known who made the servers, but main is further out than they are. Nor is
+		// it known whether it was the same run twice.
 		{"main's name wins", `package main
 
 func main() {
@@ -430,7 +553,7 @@ func run() {
 type server struct{ in chan int }
 
 func (s *server) take() { for { <-s.in } } // receive
-`, [2]int64{1, 1}, []string{"run", "main"}, "queue"},
+`, [2]int64{1, 1}, []string{"run", "main"}, "queue", 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			line := func(mark string) int {
@@ -458,10 +581,145 @@ func (s *server) take() { for { <-s.in } } // receive
 					model.Event{Kind: model.EventWake, GoID: g, State: model.StateRunnable, Site: take, By: by, BySite: put, ByStack: put})
 			}
 			naming.Name(sum, func(string) map[string][]byte { return map[string][]byte{"main.go": []byte(tt.source)} })
-			if o := sum.Objects[1:]; len(o) != 1 || o[0].Name != tt.want {
-				t.Errorf("got %+v, want only %s", o, tt.want)
+			if o := sum.Objects[1:]; len(o) != tt.objects || slices.ContainsFunc(o, func(o model.SyncObject) bool { return o.Name != tt.want }) {
+				t.Errorf("got %+v, want %d of %s", o, tt.objects, tt.want)
 			}
 		})
+	}
+}
+
+// What the source seems to say about these goroutines from before the trace is not true
+// for the whole program.
+func TestOneNameInTheSourceTwoChannels(t *testing.T) {
+	for _, tt := range []struct {
+		name, main, conf string
+		waits            string // the function both goroutines wait in
+		want             []string
+	}{
+		{"called through an interface too", `package main
+
+type runner interface{ run() }
+
+type job struct{}
+
+func (job) run() {
+	ch := make(chan int)
+	<-ch // wait
+}
+
+func main() {
+	j := job{}
+	go j.run()
+	var r runner = j
+	go r.run()
+	select {}
+}
+`, "", "main.job.run", []string{"ch #1", "ch #2"}},
+		{"called from another package too", `package main
+
+import "app/conf"
+
+func main() {
+	go conf.Run()
+	select {}
+}
+`, `package conf
+
+func init() { go Run() }
+
+func Run() {
+	ch := make(chan int)
+	<-ch // wait
+}
+`, "app/conf.Run", []string{"ch #1", "ch #2"}},
+		{"set by another package", `package main
+
+import "app/conf"
+
+func main() {
+	go conf.Run()
+	conf.Stop = make(chan int)
+	go conf.Run()
+	select {}
+}
+`, `package conf
+
+var Stop = make(chan int)
+
+func Run() {
+	<-Stop // wait
+}
+`, "app/conf.Run", []string{"Stop", "Stop"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			wait := model.Frame{Func: tt.waits, File: "/app/main.go", Own: true}
+			before, _, ok := strings.Cut(tt.main, "// wait")
+			if !ok {
+				wait.File = "/app/conf/conf.go"
+				before, _, _ = strings.Cut(tt.conf, "// wait")
+			}
+			wait.Line = strings.Count(before, "\n") + 1
+			sum := &model.TraceSummary{
+				Sites:  []model.Frame{{}, wait},
+				Stacks: [][]model.Frame{nil, {{Func: "runtime.chanrecv1"}, wait}, {{Func: "main.main", File: "/app/main.go", Line: strings.Count(tt.main, "\n") - 1, Own: true}}},
+				Events: []model.Event{
+					{Kind: model.EventExisting, GoID: 1, State: model.StateBlocked, Stack: 2},
+					{Kind: model.EventExisting, GoID: 2, State: model.StateBlocked, Site: 1, Stack: 1},
+					{Kind: model.EventExisting, GoID: 3, State: model.StateBlocked, Site: 1, Stack: 1},
+				},
+			}
+			naming.Name(sum, func(dir string) map[string][]byte {
+				if dir == "/app" {
+					return map[string][]byte{"main.go": []byte(tt.main)}
+				}
+				return map[string][]byte{"conf.go": []byte(tt.conf)}
+			})
+			var got []string
+			for _, o := range sum.Objects[1:] {
+				got = append(got, o.Name)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Each goroutine gets its own copy of the lock. Written by hand, as go vet objects to
+// such a program.
+func TestCopiedLockIsAnother(t *testing.T) {
+	const source = `package main
+
+import "sync"
+
+type counter struct{ mu sync.Mutex }
+
+func (c counter) add() { c.mu.Lock() }
+
+func main() {
+	var c counter
+	go c.add()
+	go c.add()
+	select {}
+}
+`
+	at := func(fn string, line int) model.Frame {
+		return model.Frame{Func: "main." + fn, File: "/app/main.go", Line: line, Own: true}
+	}
+	sum := &model.TraceSummary{
+		Sites:  []model.Frame{{}, at("counter.add", 7)},
+		Stacks: [][]model.Frame{nil, {{Func: "sync.(*Mutex).Lock"}, at("counter.add", 7)}, {at("main", 11)}, {at("main", 12)}},
+		Events: []model.Event{
+			{Kind: model.EventExisting, GoID: 1, State: model.StateRunning},
+			{Kind: model.EventCreate, GoID: 2, By: 1, ByStack: 2},
+			{Kind: model.EventCreate, GoID: 3, By: 1, ByStack: 3},
+			{Kind: model.EventBlock, GoID: 2, State: model.StateBlocked, Site: 1, Stack: 1},
+			{Kind: model.EventBlock, GoID: 3, State: model.StateBlocked, Site: 1, Stack: 1},
+		},
+	}
+	naming.Name(sum, func(string) map[string][]byte { return map[string][]byte{"main.go": []byte(source)} })
+	if o := sum.Objects; len(o) != 3 || o[1].Name != "c.mu #1" || o[2].Name != "c.mu #2" {
+		t.Errorf("got %+v", o)
 	}
 }
 

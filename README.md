@@ -31,7 +31,7 @@ The top half is the **timeline** — one lane per goroutine, with green/gray/red
 
 ## Honest limitations
 
-The Go execution trace records *that* one goroutine unblocked another and *why it was blocked* (channel, mutex, …), but it does **not** record channel identities or transferred values. GoViz works out which channel or lock it was from your **source code**: it reads the lines where a goroutine waits and where it is woken, and follows the variables to where they come from. So causal edges and names are **inferred**, and the UI says so. When the source leaves a doubt, there is no name rather than a wrong one.
+The Go execution trace records *that* one goroutine unblocked another and *why it was blocked* (channel, mutex, …), but it does **not** record channel identities or transferred values. GoViz works out which channel or lock it was from your **source code**: it reads the lines where a goroutine waits and where it is woken, and follows the variables to where they come from. So causal edges and names are **inferred**, and the UI says so. When the source leaves a doubt, there is no name rather than a wrong one. Different things with the same name get numbers (`reply #1`, `reply #2`); without a number they may be one and the same.
 
 Names need the source where it was when the program was built, unchanged since then. A trace from another machine, or from a program built with `-trimpath`, still opens, only without names.
 

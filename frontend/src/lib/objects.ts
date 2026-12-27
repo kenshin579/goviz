@@ -14,13 +14,16 @@ export function waitedFor(sum: TraceSummary, goId: number, start: number): Trace
 }
 
 // wokenThrough lists the different objects through which goroutines in from woke
-// goroutines in to, in the order they first did.
+// goroutines in to, in the order they first did. Objects with the same name and no
+// number may be one, so they are listed once.
 export function wokenThrough(sum: TraceSummary, from: number[], to: number[]): TraceObject[] {
   const wakers = new Set(from)
   const woken = new Set(to)
-  const seen = new Set<number>()
+  const seen = new Map<string, TraceObject>()
   for (const e of sum.events ?? []) {
-    if (e.kind === 'wake' && e.object && e.by && wakers.has(e.by) && woken.has(e.goId)) seen.add(e.object)
+    if (e.kind !== 'wake' || !e.object || !e.by || !wakers.has(e.by) || !woken.has(e.goId)) continue
+    const o = sum.objects?.[e.object]
+    if (o && !seen.has(`${o.kind} ${o.name}`)) seen.set(`${o.kind} ${o.name}`, o)
   }
-  return [...seen].flatMap((i) => sum.objects?.[i] ?? [])
+  return [...seen.values()]
 }

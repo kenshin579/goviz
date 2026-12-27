@@ -12,7 +12,21 @@ type frame struct {
 	name string    // the function as the trace calls it
 	fn   *function // nil when its source is unknown
 	line int
-	call int // tells calls of the same function by the same goroutine apart
+	// via is whether a library called it that may do so more than once.
+	via bool
+	// call tells calls of the same function by the same goroutine apart. Often the trace
+	// does not show whether a function returned and was called again. It then gets
+	// another call, but keeps its era: frames with different eras are different calls
+	// for sure, frames of one era may be the same.
+	call, era int
+}
+
+// callsOnce are the library functions that start a goroutine of the program's own and
+// call its function only once.
+var callsOnce = map[string]bool{
+	"testing.tRunner":                              true,
+	"sync.(*WaitGroup).Go.func1":                   true,
+	"golang.org/x/sync/errgroup.(*Group).Go.func1": true,
 }
 
 // action is what a stack says its goroutine was doing.
@@ -88,6 +102,8 @@ func (n *namer) split(stack int, existing bool) (action, []frame) {
 			own = append(own, frame{name: f.Func, fn: n.code.find(f), line: f.Line})
 		case len(own) == 0:
 			lib = append(lib, f.Func)
+		case !callsOnce[f.Func]:
+			own[len(own)-1].via = true
 		}
 	}
 	if existing { // written down with the runtime's inner frames still on it

@@ -2,6 +2,8 @@ package naming_test
 
 import (
 	"context"
+	"runtime"
+	"slices"
 	"sync"
 	"time"
 )
@@ -183,7 +185,8 @@ func (b *box) Input() chan<- int { return b.in }
 
 // Fields of two structs of one type, methods passed as values and getters.
 func scenarioFields() {
-	a, b := &box{name: "a", in: make(chan int)}, &box{name: "b", in: make(chan int)}
+	a, b := &box{name: "a", in: make(chan int)}, &box{name: "b"}
+	b.in = make(chan int) // sets it for the first time
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(a.work)
@@ -365,5 +368,318 @@ func selectsHere(a, b <-chan int) {
 	select {
 	case <-a:
 	case <-b:
+	}
+}
+
+type hub struct {
+	mu     sync.Mutex
+	notify chan int
+}
+
+func (h *hub) wait() {
+	h.mu.Lock()
+	ch := h.notify
+	h.mu.Unlock()
+	note("notify", ch)
+	<-h.notify
+}
+
+// A field can be set to another channel too, here after every close.
+func scenarioFieldAssignedAgain() {
+	h := &hub{notify: make(chan int)}
+	for range 3 {
+		var wg sync.WaitGroup
+		wg.Go(h.wait)
+		wg.Go(h.wait)
+		time.Sleep(time.Millisecond)
+		h.mu.Lock()
+		close(h.notify)
+		h.mu.Unlock()
+		note("wg", &wg)
+		wg.Wait()
+		h.mu.Lock()
+		h.notify = make(chan int)
+		h.mu.Unlock()
+	}
+}
+
+type source struct{ out chan int }
+
+func (s *source) run() {
+	for i := range 3 {
+		nap()
+		s.out <- i
+	}
+	close(s.out)
+}
+
+func drain(s *source) {
+	out := s.out
+	note("out", out)
+	for range out {
+		note("out", out)
+	}
+}
+
+// Nothing in the trace shows that a function returned and was called again.
+func scenarioCalledAgain() {
+	a, b := &source{make(chan int)}, &source{make(chan int)}
+	go a.run()
+	go b.run()
+	for _, s := range []*source{a, b} {
+		drain(s)
+	}
+}
+
+func sendLater(ch chan<- int) { time.AfterFunc(100*time.Microsecond, func() { ch <- 1 }) }
+
+// Different variables with one name in one function.
+func scenarioShadowed() {
+	ch := make(chan int)
+	sendLater(ch)
+	note("ch", ch)
+	<-ch
+	{
+		ch := make(chan int)
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+	}
+	if ch := make(chan int); true {
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+	}
+}
+
+type outlet struct{ out chan int }
+
+func (o *outlet) replace() { *o = outlet{make(chan int)} }
+
+func renew(ch *chan int) { *ch = make(chan int) }
+
+// A new value can come from another function too.
+func scenarioReplaced() {
+	o := &outlet{make(chan int)}
+	for range 2 {
+		sendLater(o.out)
+		note("out", o.out)
+		<-o.out
+		o.replace()
+	}
+	ch := make(chan int)
+	sendLater(ch)
+	note("ch", ch)
+	<-ch
+	renew(&ch)
+	sendLater(ch)
+	note("ch", ch)
+	<-ch
+}
+
+// The variable a goroutine shares with the one that started it can change under it.
+func scenarioChangedOutside() {
+	ch, step := make(chan int), make(chan int)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 2 {
+			note("ch", ch)
+			<-ch
+			note("step", step)
+			<-step
+		}
+	})
+	for range 2 {
+		time.Sleep(time.Millisecond)
+		ch <- 1
+		time.Sleep(time.Millisecond)
+		ch = make(chan int)
+		step <- 1
+	}
+	note("wg", &wg)
+	wg.Wait()
+}
+
+var signal = make(chan int)
+
+func signalled() { note("signal", signal); <-signal }
+
+// A package variable can be set anywhere.
+func scenarioPackageVariable() {
+	for range 3 {
+		sendLater(signal)
+		signalled()
+		signal = make(chan int)
+	}
+}
+
+// Going on past a nap shows that it is still the same call, though the loop around the
+// calls does not.
+func scenarioStays() {
+	twice := func() {
+		ch := make(chan int)
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+		nap()
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+	}
+	sends := func() { // the send always has to wait or to wake someone
+		ch, taken := make(chan int), make(chan int)
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+		time.AfterFunc(100*time.Microsecond, func() { <-taken })
+		note("taken", taken)
+		taken <- 1
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+	}
+	for range 3 {
+		twice()
+	}
+	for range 3 {
+		sends()
+	}
+}
+
+func waitsForNew() {
+	ch := make(chan int)
+	sendLater(ch)
+	note("ch", ch)
+	<-ch
+}
+
+// These loops look as if every round of them leaves an event, but none does. So nothing
+// says that the function was called again.
+func scenarioQuietLoops() {
+	buffered, closed := make(chan int, 9), make(chan string)
+	close(closed)
+	for range 3 {
+		waitsForNew()
+		buffered <- 1
+	}
+	for range 3 {
+		waitsForNew()
+		<-closed
+	}
+	for range 3 {
+		waitsForNew()
+		time.Sleep(0)
+	}
+	for i := range 3 {
+		waitsForNew()
+		if i < 3 {
+			continue
+		}
+		nap()
+	}
+}
+
+// The first call returns before the nap, so the nap is one of the second call.
+func scenarioReturnsEarly() {
+	step := func(first bool) {
+		ch := make(chan int)
+		sendLater(ch)
+		if first {
+			note("ch", ch)
+			<-ch
+			return
+		}
+		nap()
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+		<-ch
+	}
+	for i := range 2 {
+		step(i == 0)
+	}
+}
+
+// A library can call a function as often as it likes.
+func scenarioCallback() {
+	done := make(chan int)
+	go slices.ContainsFunc([]int{1, 2, 3}, func(i int) bool {
+		ch := make(chan int)
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+		if i == 3 {
+			close(done)
+		}
+		return false
+	})
+	note("done", done)
+	<-done
+}
+
+type gate struct {
+	sync.Mutex
+	sync.WaitGroup
+}
+
+// One name for two things.
+func scenarioEmbedded() {
+	g := &gate{}
+	for range 3 {
+		g.Go(func() {
+			note("g", &g.Mutex)
+			g.Lock()
+			nap()
+			g.Unlock()
+		})
+	}
+	note("g", &g.WaitGroup)
+	g.Wait()
+}
+
+// Several events at one line do not mean several calls.
+func scenarioSameLine() {
+	yields := func() {
+		ch := make(chan int)
+		sendLater(ch)
+		note("ch", ch)
+		<-ch
+		sendLater(ch)
+		note("ch", ch)
+		if runtime.Gosched(); <-ch == 0 {
+			return
+		}
+	}
+	adds := func() int {
+		ch := make(chan int)
+		sendLater(ch)
+		time.AfterFunc(time.Millisecond, func() { ch <- 1 })
+		note("ch", ch)
+		return <-ch + <-ch
+	}
+	closes := func(slowly bool) { // wakes two that only know the channel by another name
+		done := make(chan int)
+		for range 2 {
+			handed := make(chan chan int, 1)
+			handed <- done
+			go func() {
+				inner := <-handed
+				note("done", inner)
+				<-inner
+			}()
+		}
+		if slowly {
+			time.Sleep(time.Millisecond)
+		}
+		close(done)
+	}
+	for range 3 {
+		yields()
+	}
+	for range 3 {
+		closes(true)
+	}
+	for range 3 {
+		adds()
 	}
 }

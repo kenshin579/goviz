@@ -79,23 +79,32 @@ type assign struct {
 
 // code is the source of the packages a trace has lines of.
 type code struct {
-	fset    *token.FileSet
-	info    *types.Info
-	files   []*ast.File
-	funcs   map[string][]*function // by file
-	of      map[ast.Node]*function // by FuncDecl or FuncLit
-	parent  map[ast.Node]ast.Node
-	uses    map[types.Object][]*ast.Ident
-	decls   map[types.Object]*ast.FuncDecl
-	assigns map[types.Object][]assign
-	initial map[types.Object]ast.Expr   // what a variable is declared with
-	ctxOf   map[types.Object]*ast.Ident // cancel function → its context
+	fset     *token.FileSet
+	info     *types.Info
+	files    []*ast.File
+	funcs    map[string][]*function // by file
+	of       map[ast.Node]*function // by FuncDecl or FuncLit
+	parent   map[ast.Node]ast.Node
+	uses     map[types.Object][]*ast.Ident
+	decls    map[types.Object]*ast.FuncDecl
+	assigns  map[types.Object][]assign
+	initial  map[types.Object]ast.Expr // what a variable is declared with
+	zero     map[types.Object]bool     // variables declared without a value
+	fields   []fieldSet                // every x.f = y
+	resets   map[any]bool              // fields that change, see reset
+	pkgs     map[string]*types.Package // by import path
+	declared map[types.Object]*ast.Ident
+	pointed  map[types.Object]bool       // variables whose address is taken
+	through  []ast.Expr                  // *p in every *p = y
+	closed   []ast.Expr                  // what the program closes
+	ctxOf    map[types.Object]*ast.Ident // cancel function → its context
 
 	found   map[lookup][]operand
 	args    map[argument]ast.Expr
 	once    map[*function]bool
 	alone   map[*types.Named]bool
 	statics map[static]origin
+	proofs  map[proof]bool
 	getters map[types.Object]string
 }
 
@@ -110,20 +119,26 @@ func load(stacks [][]model.Frame, src Source) *code {
 			Defs:  map[*ast.Ident]types.Object{},
 			Types: map[ast.Expr]types.TypeAndValue{},
 		},
-		funcs:   map[string][]*function{},
-		of:      map[ast.Node]*function{},
-		parent:  map[ast.Node]ast.Node{},
-		uses:    map[types.Object][]*ast.Ident{},
-		decls:   map[types.Object]*ast.FuncDecl{},
-		assigns: map[types.Object][]assign{},
-		initial: map[types.Object]ast.Expr{},
-		ctxOf:   map[types.Object]*ast.Ident{},
-		found:   map[lookup][]operand{},
-		args:    map[argument]ast.Expr{},
-		once:    map[*function]bool{},
-		alone:   map[*types.Named]bool{},
-		statics: map[static]origin{},
-		getters: map[types.Object]string{},
+		funcs:    map[string][]*function{},
+		of:       map[ast.Node]*function{},
+		parent:   map[ast.Node]ast.Node{},
+		uses:     map[types.Object][]*ast.Ident{},
+		decls:    map[types.Object]*ast.FuncDecl{},
+		assigns:  map[types.Object][]assign{},
+		initial:  map[types.Object]ast.Expr{},
+		zero:     map[types.Object]bool{},
+		resets:   map[any]bool{},
+		pkgs:     map[string]*types.Package{},
+		declared: map[types.Object]*ast.Ident{},
+		pointed:  map[types.Object]bool{},
+		ctxOf:    map[types.Object]*ast.Ident{},
+		found:    map[lookup][]operand{},
+		args:     map[argument]ast.Expr{},
+		once:     map[*function]bool{},
+		alone:    map[*types.Named]bool{},
+		statics:  map[static]origin{},
+		proofs:   map[proof]bool{},
+		getters:  map[types.Object]string{},
 	}
 
 	pkgOf := map[string]string{} // file → import path
@@ -171,7 +186,8 @@ func load(stacks [][]model.Frame, src Source) *code {
 	conf := types.Config{Importer: names, Error: func(error) {}, FakeImportC: true}
 	for _, key := range slices.Sorted(maps.Keys(pkgs)) {
 		// It always fails because of the imports. What it found out is in c.info.
-		_, _ = conf.Check(pkgs[key].path, c.fset, pkgs[key].files, c.info)
+		p, _ := conf.Check(pkgs[key].path, c.fset, pkgs[key].files, c.info)
+		c.pkgs[pkgs[key].path] = p
 	}
 	for id, o := range c.info.Uses {
 		if f, ok := o.(*types.Func); ok {
@@ -185,6 +201,7 @@ func load(stacks [][]model.Frame, src Source) *code {
 	for _, f := range c.files {
 		c.index(f)
 	}
+	c.findResets()
 	return c
 }
 
@@ -253,7 +270,7 @@ func (c *code) index(f *ast.File) {
 			_, loop := c.home(v)
 			for i, l := range v.Lhs {
 				var r ast.Expr
-				if len(v.Lhs) == len(v.Rhs) {
+				if len(v.Lhs) == len(v.Rhs) || i == 0 && isContext(v) {
 					r = v.Rhs[i]
 				}
 				c.assign(v, l, r, loop)
@@ -262,10 +279,20 @@ func (c *code) index(f *ast.File) {
 				}
 			}
 			c.context(v)
+		case *ast.UnaryExpr:
+			if id, ok := v.X.(*ast.Ident); ok && v.Op == token.AND {
+				c.pointed[c.object(id)] = true
+			}
+		case *ast.CallExpr:
+			if id, ok := v.Fun.(*ast.Ident); ok && id.Name == "close" && len(v.Args) == 1 {
+				c.closed = append(c.closed, v.Args[0])
+			}
 		case *ast.ValueSpec:
 			for i, id := range v.Names {
-				if len(v.Names) == len(v.Values) && c.info.Defs[id] != nil {
-					c.initial[c.info.Defs[id]] = v.Values[i]
+				if o := c.info.Defs[id]; o != nil && len(v.Values) == 0 {
+					c.zero[o] = true
+				} else if o != nil && len(v.Names) == len(v.Values) {
+					c.initial[o] = v.Values[i]
 				}
 			}
 		}
@@ -279,30 +306,30 @@ func (c *code) index(f *ast.File) {
 // assign records that s sets l to r. Setting a channel to nil only takes it out of
 // a select, so that is left out.
 func (c *code) assign(s ast.Stmt, l, r ast.Expr, loop bool) {
-	id, ok := l.(*ast.Ident)
-	if !ok || c.info.Uses[id] == nil {
-		return // not a variable, or declared here
-	}
 	if r, ok := r.(*ast.Ident); ok && r.Name == "nil" {
 		return
 	}
-	v := c.info.Uses[id]
+	var v types.Object
+	switch l := l.(type) {
+	case *ast.Ident:
+		v = c.info.Uses[l]
+	case *ast.SelectorExpr:
+		if v = c.imported(l); v == nil {
+			c.fields = append(c.fields, fieldSet{l, s})
+		}
+	case *ast.StarExpr:
+		c.through = append(c.through, l)
+	}
+	if v == nil {
+		return // not a variable, or declared here
+	}
 	fn, _ := c.home(s)
-	c.assigns[v] = append(c.assigns[v], assign{at: id.Pos(), end: s.End(), to: r, fn: fn, loop: loop})
+	c.assigns[v] = append(c.assigns[v], assign{at: l.Pos(), end: s.End(), to: r, fn: fn, loop: loop})
 }
 
 // context records ctx, cancel := context.WithCancel(…) and the like.
 func (c *code) context(s *ast.AssignStmt) {
-	if len(s.Lhs) != 2 || len(s.Rhs) != 1 {
-		return
-	}
-	call, ok := s.Rhs[0].(*ast.CallExpr)
-	if !ok {
-		return
-	}
-	x, name := method(call)
-	pkg, ok := x.(*ast.Ident)
-	if !ok || pkg.Name != "context" || !strings.HasPrefix(name, "With") {
+	if !isContext(s) {
 		return
 	}
 	ctx, ok1 := s.Lhs[0].(*ast.Ident)
@@ -313,6 +340,20 @@ func (c *code) context(s *ast.AssignStmt) {
 		}
 		c.ctxOf[v] = ctx
 	}
+}
+
+// isContext reports whether s is ctx, cancel := context.WithCancel(…) or the like.
+func isContext(s *ast.AssignStmt) bool {
+	if len(s.Lhs) != 2 || len(s.Rhs) != 1 {
+		return false
+	}
+	call, ok := s.Rhs[0].(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	x, name := method(call)
+	pkg, ok := x.(*ast.Ident)
+	return ok && pkg.Name == "context" && strings.HasPrefix(name, "With")
 }
 
 // values returns everything v is set to, except nil. An element is nil when it is set
@@ -420,6 +461,9 @@ func (c *code) sameLoop(fn *function, a, b int) bool {
 // assignments before the use id. ok is false when that does not settle it, because v
 // is new or assigned in every round of a loop, or by code that runs at another time.
 func (c *code) version(fn *function, v types.Object, id *ast.Ident) (n int, ok bool) {
+	if c.pointed[v] && slices.ContainsFunc(c.through, func(e ast.Expr) bool { return c.sameType(e, v) }) {
+		return 0, false
+	}
 	for _, l := range fn.loops {
 		if !within(l, id.Pos()) || !within(l, v.Pos()) {
 			continue
@@ -439,6 +483,214 @@ func (c *code) version(fn *function, v types.Object, id *ast.Ident) (n int, ok b
 		}
 	}
 	return n, true
+}
+
+// proof is a question about calls: whether fn stays between two lines, or whether at
+// line it calls callee only once.
+type proof struct {
+	fn        *function
+	was, line int
+	callee    *function
+}
+
+func (c *code) prove(p proof, how func() bool) bool {
+	ok, seen := c.proofs[p]
+	if !seen {
+		ok = how()
+		c.proofs[p] = ok
+	}
+	return ok
+}
+
+// stays reports whether fn cannot have returned and been called again between an event
+// at line was and the next one at line. That is so when it would have passed a statement
+// that always leaves an event: before it returned, or before it got to line again.
+func (c *code) stays(fn *function, was, line int) bool {
+	if fn == nil {
+		return false
+	}
+	// Where it may have gone on from was. A loop goes back to its start.
+	from := c.fset.File(fn.body.Pos()).LineStart(was)
+	for _, l := range fn.loops {
+		if c.line(l.Pos()) <= was && was <= c.line(l.End()) {
+			from = min(from, l.Pos())
+		}
+	}
+	return slices.ContainsFunc(fn.body.List, func(s ast.Stmt) bool {
+		first, last := c.line(s.Pos()), c.line(s.End())
+		if !c.leaves(s, nil, 0) {
+			return false
+		}
+		return first <= was && last < line || was < first && line <= last && !c.returns(fn, from, s.Pos())
+	})
+}
+
+// shows reports whether fn cannot get to line a second time without another event in
+// between: line is in no loop, or in one that always leaves an event on its way round.
+func (c *code) shows(fn *function, line int) bool {
+	for _, l := range fn.loops {
+		if line < c.line(l.Pos()) || c.line(l.End()) < line {
+			continue
+		}
+		var body *ast.BlockStmt
+		switch l := l.(type) {
+		case *ast.ForStmt:
+			body = l.Body
+		case *ast.RangeStmt:
+			body = l.Body
+		}
+		skips := false
+		ast.Inspect(body, func(n ast.Node) bool {
+			b, ok := n.(*ast.BranchStmt)
+			skips = skips || ok && b.Tok != token.BREAK
+			return true
+		})
+		if skips || !slices.ContainsFunc(body.List, func(s ast.Stmt) bool {
+			return (line < c.line(s.Pos()) || c.line(s.End()) < line) && c.leaves(s, nil, 0)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// leaves reports whether s always leaves an event in the trace: it starts a goroutine,
+// sleeps, uses a channel without a buffer (one side waits and the other one wakes it), or
+// calls a function that does any of these. in is the call of the function s is in.
+func (c *code) leaves(s ast.Stmt, in *ast.CallExpr, depth int) bool {
+	found := false
+	switch s.(type) {
+	case *ast.GoStmt:
+		return true
+	case *ast.ExprStmt, *ast.AssignStmt, *ast.ReturnStmt, *ast.SendStmt:
+		ast.Inspect(s, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BinaryExpr:
+				return n.Op != token.LAND && n.Op != token.LOR
+			case *ast.SendStmt:
+				found = found || c.unbuffered(n.Chan)
+			case *ast.UnaryExpr:
+				found = found || n.Op == token.ARROW && c.unbuffered(n.X) && !c.closes(n.X)
+			case *ast.CallExpr:
+				found = found || c.callLeaves(n, in, depth)
+			}
+			return !found
+		})
+	}
+	return found
+}
+
+func (c *code) callLeaves(call, in *ast.CallExpr, depth int) bool {
+	x, name := method(call)
+	switch {
+	case name == "Go" && len(call.Args) == 1: // of a sync.WaitGroup or an errgroup.Group
+		return true
+	case name == "Sleep" && len(call.Args) == 1 && c.text(x) == "time":
+		return c.positive(call.Args[0], in)
+	}
+	d := c.declOf(call)
+	if d == nil || depth > 3 {
+		return false
+	}
+	for _, s := range d.Body.List {
+		if c.leaves(s, call, depth+1) {
+			return true
+		}
+		if c.returns(c.of[d], s.Pos(), s.End()) {
+			return false
+		}
+	}
+	return false
+}
+
+// declOf returns the declaration of the function call calls, nil if it is not known.
+func (c *code) declOf(call *ast.CallExpr) *ast.FuncDecl {
+	switch f := called(call).(type) {
+	case *ast.Ident:
+		return c.decls[c.object(f)]
+	case *ast.SelectorExpr:
+		if o, ok := c.info.Uses[f.Sel].(*types.Func); ok {
+			return c.decls[o.Origin()]
+		}
+	}
+	return nil
+}
+
+// unbuffered reports whether e is a variable that only ever holds make(chan T).
+func (c *code) unbuffered(e ast.Expr) bool {
+	id, ok := strip(e).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	values := c.values(c.object(id))
+	return len(values) > 0 && !slices.ContainsFunc(values, func(e ast.Expr) bool {
+		call, ok := e.(*ast.CallExpr)
+		return !ok || c.text(call.Fun) != "make" || len(call.Args) != 1
+	}) && c.madeAt(c.object(id))
+}
+
+// madeAt reports whether v is a variable of a function, but not one of its parameters.
+func (c *code) madeAt(v types.Object) bool {
+	return v != nil && c.initial[v] != nil
+}
+
+// closes reports whether the program may close channel e: it closes one of that type.
+func (c *code) closes(e ast.Expr) bool {
+	elem := func(e ast.Expr) types.Type {
+		if t := c.info.Types[e].Type; t != nil {
+			if ch, ok := t.Underlying().(*types.Chan); ok {
+				return ch.Elem()
+			}
+		}
+		return nil
+	}
+	t := elem(e)
+	return t == nil || slices.ContainsFunc(c.closed, func(e ast.Expr) bool {
+		o := elem(e)
+		return o == nil || types.Identical(o, t)
+	})
+}
+
+// positive reports whether duration e is more than zero for sure. in is the call of the
+// function it is in, for its parameters.
+func (c *code) positive(e ast.Expr, in *ast.CallExpr) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.BasicLit:
+		return strings.Trim(e.Value, "0.") != ""
+	case *ast.SelectorExpr:
+		return slices.Contains([]string{"time.Nanosecond", "time.Microsecond", "time.Millisecond", "time.Second", "time.Minute", "time.Hour"}, c.text(e))
+	case *ast.BinaryExpr:
+		return (e.Op == token.MUL || e.Op == token.ADD) && c.positive(e.X, in) && c.positive(e.Y, in)
+	case *ast.CallExpr:
+		return len(e.Args) == 1 && c.text(e.Fun) == "time.Duration" && c.positive(e.Args[0], in)
+	case *ast.Ident:
+		if in == nil {
+			return false
+		}
+		n := 0
+		for _, f := range c.declOf(in).Type.Params.List {
+			for _, p := range f.Names {
+				if v := c.info.Defs[p]; v != nil && v == c.object(e) && n < len(in.Args) {
+					return len(c.assigns[v]) == 0 && c.positive(in.Args[n], nil)
+				}
+				n++
+			}
+		}
+	}
+	return false
+}
+
+// returns reports whether fn can return between first and last.
+func (c *code) returns(fn *function, first, last token.Pos) bool {
+	found := false
+	fn.inspect(func(n ast.Node) {
+		if r, ok := n.(*ast.ReturnStmt); ok && first <= r.Pos() && r.Pos() < last {
+			found = true
+		}
+	})
+	return found
 }
 
 // operand is a channel, lock or the like in the source and what is done to it.

@@ -7,6 +7,8 @@ import (
 	"go/types"
 	"slices"
 	"strings"
+
+	"github.com/kenshin579/goviz/internal/model"
 )
 
 // moment is a goroutine at some point, with the innermost of its frames first.
@@ -26,6 +28,12 @@ type birth struct {
 // goroutine wake another through them tells.
 type ref struct {
 	id refID
+	// like is id without what is not certain about it. Two refs with the same like may
+	// be the same object even if their ids differ.
+	like refID
+	// own is whether the variable got a new object of its own, so that no other variable
+	// had it first.
+	own bool
 	// level is how many calls the function that owns the name is away from main, over
 	// all goroutines in between, plus far if that is not known. The outermost name is
 	// the one to show.
@@ -59,9 +67,11 @@ const (
 
 type refID struct {
 	name  string
-	scope string // package path of a package variable, or what static found
-	// For a variable of a function: the goroutine and call it belongs to, and how many
-	// times it had been assigned.
+	kind  model.ObjectKind // as s.Lock() and s.Wait() can be about different parts of s
+	scope string           // package path of a package variable, or what static found
+	// For a variable of a function: where it is declared, the goroutine and call it
+	// belongs to, and how many times it had been assigned.
+	at      token.Pos
 	g       int64
 	fn      *function
 	call    int
@@ -69,6 +79,9 @@ type refID struct {
 	// nth is set for a name that may stand for something else at every use.
 	nth int
 }
+
+// anyVersion is the version in ref.like when it is not known.
+const anyVersion = -1
 
 func strip(e ast.Expr) ast.Expr {
 	for {
@@ -96,6 +109,9 @@ func (c *code) path(e ast.Expr) (root *ast.Ident, rest string, ok bool) {
 	case *ast.Ident:
 		return v, "", true
 	case *ast.SelectorExpr:
+		if c.reset(v) {
+			return nil, c.text(v), false
+		}
 		root, rest, ok := c.path(v.X)
 		return root, rest + "." + v.Sel.Name, ok
 	case *ast.CallExpr:
@@ -200,6 +216,7 @@ func (c *code) argument(caller *function, line int, callee *function, v types.Ob
 		return arg
 	}
 	recv, at, n := callee.hasRecv(v), -1, 0
+	calls := c.callsAt(caller, line, callee)
 	for _, f := range callee.typ.Params.List {
 		for _, id := range f.Names {
 			if c.info.Defs[id] == v {
@@ -208,30 +225,14 @@ func (c *code) argument(caller *function, line int, callee *function, v types.Ob
 			n++
 		}
 	}
-	var calls []*ast.CallExpr
 	var bound []ast.Expr // s in f(s.run), which passes the method on without calling it
-	lines := func(n ast.Node) int { return c.line(n.End()) - c.line(n.Pos()) }
 	caller.inspect(func(n ast.Node) {
-		if c.line(n.Pos()) > line || c.line(n.End()) < line {
-			return
-		}
-		switch e := n.(type) {
-		case *ast.CallExpr:
-			if c.calls(e, callee) {
-				calls = append(calls, e)
-			}
-		case *ast.SelectorExpr:
-			if p, isCall := c.parent[e].(*ast.CallExpr); recv && e.Sel.Name == callee.name && !(isCall && p.Fun == e) {
+		if e, ok := n.(*ast.SelectorExpr); ok && recv && e.Sel.Name == callee.name && c.line(e.Pos()) <= line && line <= c.line(e.End()) {
+			if p, isCall := c.parent[e].(*ast.CallExpr); !(isCall && p.Fun == e) {
 				bound = append(bound, e.X)
 			}
 		}
 	})
-	if len(calls) > 1 { // the frame's line is in the innermost of nested calls
-		slices.SortStableFunc(calls, func(a, b *ast.CallExpr) int { return cmp.Compare(lines(a), lines(b)) })
-		if lines(calls[0]) < lines(calls[1]) {
-			calls = calls[:1]
-		}
-	}
 	switch {
 	case len(calls) == 1 && recv:
 		arg, _ = method(calls[0])
@@ -244,6 +245,25 @@ func (c *code) argument(caller *function, line int, callee *function, v types.Ob
 	return arg
 }
 
+// callsAt returns the calls of callee at line of caller. More than one is possible, as in
+// f(a) + f(b).
+func (c *code) callsAt(caller *function, line int, callee *function) []*ast.CallExpr {
+	var calls []*ast.CallExpr
+	caller.inspect(func(n ast.Node) {
+		if e, ok := n.(*ast.CallExpr); ok && c.line(e.Pos()) <= line && line <= c.line(e.End()) && c.calls(e, callee) {
+			calls = append(calls, e)
+		}
+	})
+	if len(calls) > 1 { // the frame's line is in the innermost of nested calls
+		lines := func(n ast.Node) int { return c.line(n.End()) - c.line(n.Pos()) }
+		slices.SortStableFunc(calls, func(a, b *ast.CallExpr) int { return cmp.Compare(lines(a), lines(b)) })
+		if lines(calls[0]) < lines(calls[1]) {
+			calls = calls[:1]
+		}
+	}
+	return calls
+}
+
 // resolve follows expression e plus tail, used in frame d of m, to the variable that
 // owns the object: from parameters to the caller's arguments, and from a goroutine to
 // where it was started.
@@ -251,7 +271,8 @@ func (n *namer) resolve(m moment, d int, e ast.Expr, tail string) ref {
 	r := n.follow(m, d, e, tail)
 	if n.running && r.id.nth == 0 {
 		if o := n.code.static(m.frames[d].fn, e, tail, 0); o.key != "" {
-			return ref{id: refID{name: o.name, scope: o.key}, level: -1, source: r.source}
+			id := refID{name: o.name, scope: o.key}
+			return ref{id: id, like: id, own: o.own, level: -1, source: r.source}
 		}
 	}
 	return r
@@ -273,42 +294,72 @@ func (n *namer) follow(m moment, d int, e ast.Expr, tail string) ref {
 	root, path, ok := n.code.path(e)
 	path += tail
 	src := n.code.source(e, root, path)
-	here := func(name string, version int) ref {
-		return ref{id: refID{name: name, g: m.g, fn: f.fn, call: f.call, version: version}, level: level, source: src}
+	at := token.NoPos
+	here := func(name string, version int, own bool) ref {
+		id := refID{name: name, at: at, g: m.g, fn: f.fn, call: f.call, version: version}
+		like := id
+		like.call = f.era
+		return ref{id: id, like: like, own: own, level: level, source: src}
 	}
-	once := func(name string) ref {
+	once := func(name string, own bool) ref {
 		n.nth++
-		return ref{id: refID{name: name, nth: n.nth}, level: level, source: src}
+		r := here(name, anyVersion, own)
+		r.id.nth = n.nth
+		return r
+	}
+	global := func(v types.Object, name, scope string) ref {
+		id := refID{name: name, scope: scope}
+		return ref{id: id, like: id, own: v != nil && n.code.own(v, path), source: src}
 	}
 
 	if !ok {
 		// A range statement evaluates what it ranges over only once.
 		if r, ok := n.code.parent[e].(*ast.RangeStmt); ok && r.X == e {
 			if _, loop := n.code.home(r); !loop {
-				return here(path, int(r.Pos()))
+				return here(path, int(r.Pos()), false)
 			}
 		}
-		return once(path)
+		return once(path, false)
 	}
 	name := root.Name + path
 	v := n.code.object(root)
 	if v == nil {
-		return here(name, 0)
+		return here(name, 0, false)
 	}
 	if p, ok := v.(*types.PkgName); ok {
-		return ref{id: refID{name: strings.TrimPrefix(path, "."), scope: p.Imported().Path()}, source: src}
+		name = strings.TrimPrefix(path, ".")
+		first, rest, _ := strings.Cut(name, ".")
+		if v = n.code.global(p.Imported().Path(), first); v != nil {
+			path = strings.TrimSuffix("."+rest, ".")
+		}
+		if v != nil && n.code.changes(v) {
+			return once(name, false)
+		}
+		return global(v, name, p.Imported().Path())
 	}
 	if v.Pkg() == nil || v.Parent() == v.Pkg().Scope() {
-		return ref{id: refID{name: name, scope: packageOf(v)}, source: src}
+		if n.code.changes(v) {
+			return once(name, false)
+		}
+		return global(v, name, packageOf(v))
 	}
 
+	at = v.Pos()
 	if f.fn.contains(v) {
+		if arg, rest := n.code.field(v, path); arg != nil { // w.jobs of w := &worker{jobs: jobs}
+			if r := n.resolve(m, d, arg, rest); r.id.nth == 0 {
+				return r
+			}
+		}
 		version, ok := n.code.version(f.fn, v, root)
 		if !ok {
-			return once(name)
+			return once(name, n.code.own(v, path))
 		}
 		if version > 0 || !f.fn.hasParam(v) {
-			return here(name, version)
+			return here(name, version, n.code.own(v, path))
+		}
+		if n.code.copied(v, path) {
+			return here(name, 0, true)
 		}
 		if d+1 < len(m.frames) {
 			if caller := m.frames[d+1]; caller.fn != nil {
@@ -323,7 +374,7 @@ func (n *namer) follow(m moment, d int, e ast.Expr, tail string) ref {
 				}
 			}
 		}
-		return here(name, 0)
+		return here(name, 0, false)
 	}
 
 	// A variable of the function around this one: called right away, or by the
@@ -338,13 +389,15 @@ func (n *namer) follow(m moment, d int, e ast.Expr, tail string) ref {
 			if at.fn == nil || !at.fn.contains(v) {
 				continue
 			}
-			if r := n.resolve(b.moment, i, e, tail); r.id.nth == 0 {
+			// The goroutine has one of the variables of a loop for good, but shares one
+			// that is assigned again.
+			if r := n.resolve(b.moment, i, e, tail); r.id.nth == 0 || len(n.code.assigns[v]) > 0 {
 				return r
 			}
 			break
 		}
 	}
-	return here(name, 0)
+	return here(name, 0, false)
 }
 
 type callKey struct {
@@ -352,29 +405,106 @@ type callKey struct {
 	fn string
 }
 
-// enter compares the frames of g with its last ones and gives each a call number: the
-// same one as before if the goroutine cannot have returned from that call since.
-// repeats is set for what can leave several events at the same line of one call: a close
-// wakes everyone who waits, and Lock can wait more than once.
-func (n *namer) enter(g int64, frames []frame, repeats bool) moment {
-	last, same := n.last[g], true
-	for i := range frames { // outermost first
-		at, prev := len(frames)-1-i, len(last)-1-i
-		f := &frames[at]
+// enter compares the frames of g with its last ones to find out which of its calls are
+// still the same, and numbers them. repeats is set for what can leave several events at
+// the same line of one call: a close wakes everyone who waits, and Lock can wait more
+// than once.
+func (n *namer) enter(g int64, stack int, frames []frame, repeats bool) moment {
+	if len(frames) == 0 {
+		if stack != 0 { // back in a library that called all of them
+			delete(n.last, g)
+			delete(n.halted, g)
+		}
+		return moment{g: g}
+	}
+	defer delete(n.halted, g)
+	last := n.last[g]
+	shift := len(last) - len(frames) // both end with the outermost frame
+
+	// The innermost frame that is in the same call for sure. Those around it are too.
+	proven := len(frames)
+	for at := len(frames) - 1; at >= 0 && at+shift >= 0 && last[at+shift].name == frames[at].name; at-- {
+		was := last[at+shift].line
+		if fn, line := frames[at].fn, frames[at].line; n.code.prove(proof{fn: fn, was: was, line: line}, func() bool { return n.code.stays(fn, was, line) }) {
+			proven = at
+		}
+		if was != frames[at].line {
+			break
+		}
+	}
+
+	same, sure := true, true // the calls around the frame: may be the same, are the same
+	for at := len(frames) - 1; at >= 0; at-- {
+		f, prev := &frames[at], at+shift
 		if same && prev >= 0 && last[prev].name == f.name {
-			was := last[prev].line
-			deeper := at > 0 && prev > 0 // was and is in a call from here
-			if f.line > was || n.code.sameLoop(f.fn, was, f.line) || f.line == was && (deeper || repeats) {
-				f.call = last[prev].call
-				same = f.line == was // a call from another line is a new one
+			was := last[prev]
+			if at >= proven || sure && n.calledOnce(frames, at) {
+				f.call, f.era = was.call, was.era
+				same = f.line == was.line // a call from another line is a new one
+				continue
+			}
+			inside := at > 0 || prev > 0 // is or was in a call from this line
+			if f.line > was.line || n.code.sameLoop(f.fn, was.line, f.line) || f.line == was.line && (inside || repeats || n.halted[g]) {
+				f.call, f.era = n.newCall(g, f.name), was.era
+				same, sure = f.line == was.line, false
 				continue
 			}
 		}
 		same = false
-		k := callKey{g, f.name}
-		n.calls[k]++
-		f.call = n.calls[k]
+		f.call = n.newCall(g, f.name)
+		f.era = f.call
 	}
 	n.last[g] = frames
 	return moment{g, frames}
+}
+
+func (n *namer) newCall(g int64, fn string) int {
+	k := callKey{g, fn}
+	n.calls[k]++
+	return n.calls[k]
+}
+
+// calledOnce reports whether the function of frames[at] cannot be called a second time
+// while the frames around it stay where they are.
+func (n *namer) calledOnce(frames []frame, at int) bool {
+	switch {
+	case frames[at].via:
+		return false
+	case at == len(frames)-1:
+		return true // the goroutine's own function
+	}
+	caller, callee := frames[at+1], frames[at].fn
+	if caller.fn == nil || callee == nil {
+		return false
+	}
+	return n.code.prove(proof{fn: caller.fn, line: caller.line, callee: callee}, func() bool {
+		return n.code.shows(caller.fn, caller.line) && n.code.onlyCall(caller.fn, caller.line, callee)
+	})
+}
+
+// onlyCall reports whether line of caller, run once, calls callee once.
+func (c *code) onlyCall(caller *function, line int, callee *function) bool {
+	if n := len(c.callsAt(caller, line, callee)); n > 0 {
+		return n == 1
+	}
+	values, deferred, loop := 0, 0, false
+	caller.inspect(func(n ast.Node) {
+		switch e := n.(type) {
+		case *ast.CallExpr: // f() with f a parameter: it can be anything
+			if id, ok := called(e).(*ast.Ident); ok && c.line(e.Pos()) <= line && line <= c.line(e.End()) {
+				if v, ok := c.object(id).(*types.Var); ok && v != nil {
+					values++
+				}
+			}
+		case *ast.DeferStmt: // runs at the line where caller returns
+			if c.calls(e.Call, callee) {
+				_, in := c.home(e)
+				deferred, loop = deferred+1, loop || in
+			}
+		}
+	})
+	if deferred > 0 {
+		return deferred == 1 && !loop
+	}
+	return values == 1
 }

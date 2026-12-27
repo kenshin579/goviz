@@ -42,6 +42,16 @@ describe('wokenThrough', () => {
     expect(wokenThrough(sum, [2], [1])).toEqual([jobs, mu])
     expect(wokenThrough(sum, [2, 3], [1, 4])).toEqual([jobs, mu])
   })
+  it('lists a name once when its objects may be the same', () => {
+    const again = { ...sum, objects: [sum.objects![0], jobs, { ...jobs }] }
+    expect(wokenThrough(again, [2], [1])).toEqual([jobs])
+  })
+  it('keeps numbered objects and other kinds apart', () => {
+    const [one, two] = [{ ...jobs, name: 'jobs #1' }, { ...jobs, name: 'jobs #2' }]
+    expect(wokenThrough({ ...sum, objects: [sum.objects![0], one, two] }, [2], [1])).toEqual([one, two])
+    const lock = { ...mu, name: 'jobs' }
+    expect(wokenThrough({ ...sum, objects: [sum.objects![0], jobs, lock] }, [2], [1])).toEqual([jobs, lock])
+  })
   it('is empty when nothing is known', () => {
     expect(wokenThrough(sum, [3], [1])).toEqual([])
     expect(wokenThrough(sum, [1], [2])).toEqual([])
