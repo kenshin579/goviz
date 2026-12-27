@@ -252,4 +252,21 @@ describe('collapsedGroups', () => {
     s.load(opened(sum))
     expect([...get(s.collapsedGroups)]).toEqual(['many'])
   })
+
+  it('leaves a big group closed when the source gives it another name', () => {
+    const crowd = (label: string) => {
+      const sum = handoff()
+      const many = Array.from({ length: 60 }, (_, i) => goroutine(10 + i, { label }))
+      sum.goroutines.push(...many)
+      sum.runs![0].goroutines.push(...many.map((g) => g.id))
+      return opened(sum)
+    }
+    const s = createTraceStore()
+    s.load(crowd('run:14'))
+    s.refresh(crowd('worker'))
+    expect(get(s.collapsedGroups).has('worker')).toBe(true)
+    s.toggleGroup('worker')
+    s.refresh(crowd('worker'))
+    expect(get(s.collapsedGroups).has('worker')).toBe(false) // opened by hand since
+  })
 })

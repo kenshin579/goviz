@@ -30,6 +30,14 @@ export function groupGoroutines(goroutines: Goroutine[]): GoroutineGroup[] {
   return order.map((k) => byKey.get(k)!)
 }
 
+// stillClosed is what stays closed when the same goroutines come back under other names:
+// what was, and each group that now has a goroutine of a closed one.
+export function stillClosed(closed: Set<string>, before: Goroutine[], after: Goroutine[]): Set<string> {
+  const hidden = new Set(groupGoroutines(before).flatMap((g) => (closed.has(g.key) ? g.members.map((m) => m.id) : [])))
+  const now = groupGoroutines(after).filter((g) => g.members.some((m) => hidden.has(m.id)))
+  return new Set([...closed, ...now.map((g) => g.key)])
+}
+
 // bigGroups lists the keys of the groups that start out closed.
 export function bigGroups(goroutines: Goroutine[]): string[] {
   return groupGoroutines(goroutines).flatMap((g) => (g.members.length > MAX_OPEN ? g.key : []))

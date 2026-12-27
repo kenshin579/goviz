@@ -321,3 +321,19 @@ func TestParseEventsJSON(t *testing.T) {
 		}
 	}
 }
+
+// A program can end without one goroutine ever waking another. The views go through every
+// list that is always in the JSON, so none of them may be null.
+func TestParseNothingIsNull(t *testing.T) {
+	for name, scenario := range map[string]func(){"nothing": func() {}, "regions": scenarioRegionsLogs} {
+		b, err := json.Marshal(mustParse(t, genTrace(t, scenario)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, list := range []string{"goroutines", "intervals", "edges", "events", "sites"} {
+			if strings.Contains(string(b), `"`+list+`":null`) {
+				t.Errorf("%s: %s is null", name, list)
+			}
+		}
+	}
+}

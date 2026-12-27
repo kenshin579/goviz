@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bigGroups, groupGoroutines } from './grouping'
+import { bigGroups, groupGoroutines, stillClosed } from './grouping'
 import type { Goroutine } from './types'
 
 function g(id: number, name: string): Goroutine {
@@ -49,5 +49,24 @@ describe('bigGroups', () => {
   it('has the groups with too many members to look at', () => {
     const many = (n: number, name: string) => Array.from({ length: n }, (_, i) => g(i, name))
     expect(bigGroups([...many(50, 'some'), ...many(51, 'many')])).toEqual(['many'])
+  })
+})
+
+describe('stillClosed', () => {
+  const called = (labels: string[]) => labels.map((label, i) => ({ ...g(i, ''), label }))
+
+  it('follows closed groups to their new names, and leaves open ones open', () => {
+    const before = called(['run:14', 'run:14', 'run:20', 'run:20'])
+    const after = called(['worker', 'worker', 'printer', 'printer'])
+    expect([...stillClosed(new Set(['run:14']), before, after)]).toEqual(['run:14', 'worker'])
+  })
+
+  it('keeps groups that are not shown at the moment', () => {
+    expect([...stillClosed(new Set(['runtime.bgsweep']), called(['a']), called(['b']))]).toEqual(['runtime.bgsweep'])
+  })
+
+  it('closes what a closed group is now part of', () => {
+    const closed = stillClosed(new Set(['run:20']), called(['run:14', 'run:20', 'main']), called(['worker', 'worker', 'main']))
+    expect([...closed]).toEqual(['run:20', 'worker'])
   })
 })

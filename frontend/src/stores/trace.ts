@@ -3,7 +3,7 @@ import type { OpenedTrace, TraceSummary } from '../lib/types'
 import { runView } from '../lib/view'
 import { makeTrack, positionAt, stepAt, timeAt, type Track } from '../lib/steps'
 import { codeModel, type CodeModel } from '../lib/code'
-import { bigGroups } from '../lib/grouping'
+import { bigGroups, stillClosed } from '../lib/grouping'
 import { advance, type Pace } from '../lib/playback'
 import { prefs } from './prefs'
 
@@ -118,9 +118,11 @@ export function createTraceStore(how: PlaybackPrefs = { loop: () => false, pace:
       show({ ...o, index: 0 })
     },
     // refresh takes the same trace again, read with more source code. Everything stays
-    // where it is.
+    // where it is, but goroutines may have other names now.
     refresh(o) {
+      const before = get(view)?.goroutines ?? []
       opened.update((cur) => ({ ...cur, summary: o.summary }))
+      collapsedGroups.update((closed) => stillClosed(closed, before, get(view)?.goroutines ?? []))
     },
     setRun(index) {
       show({ ...get(opened), index })
