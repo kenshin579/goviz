@@ -3,7 +3,7 @@ import { axisOf, type Axis } from './axis'
 import { t } from './i18n'
 import { FIRST } from './lineColor'
 import {
-  crowds, dimmed, heightAt, lastStop, layoutMetro, legsOf, lineUnder, makeMetro, NAME_ROW, placesOf, placeText, placeTooltip, pullUnder, stopAt,
+  crowds, dimmed, heightAt, lastStop, layoutMetro, leftAt, legsOf, lineUnder, makeMetro, NAME_ROW, placesOf, placeText, placeTooltip, pullUnder, stopAt,
   type Metro, type Place,
 } from './metro'
 import { focusOn, makeSequence } from './sequence'
@@ -172,6 +172,13 @@ describe('where they are', () => {
     const stuck = build(play(1, '1 run', '1 block ch receive')).metro
     expect(stopAt(stuck, 0, stuck.end)).toMatchObject({ state: 'blocked' })
     expect([lastStop(metro, MAIN), lastStop(metro, 99)]).toEqual([metro.stops.get(MAIN)![4], undefined])
+  })
+
+  it('is known for the one they leave in a step', () => {
+    const stops = metro.stops.get(MAIN)!
+    expect([1, 3, 5, 7, 8].map((k) => leftAt(metro, MAIN, k))).toEqual(stops)
+    expect([0, 2, 6, 9].map((k) => leftAt(metro, MAIN, k))).toEqual([undefined, undefined, undefined, undefined])
+    expect(leftAt(metro, 99, 1)).toBeUndefined()
   })
 
   it('counts who is where', () => {

@@ -106,7 +106,7 @@ export function makeMetro(run: TraceSummary, view: TraceSummary, track: Track, s
   }
   metro.pulls = seq.marks.map((m) => {
     if (m?.woken === undefined) return null
-    const before = stops.get(m.woken)?.find((s) => s.to === m.step)
+    const before = leftAt(metro, m.woken, m.step)
     return before ? { at: { place: before.place, row: before.row }, by: seatAt(m.woken === m.to ? m.from : m.to, m.step) } : null
   })
   return metro
@@ -171,6 +171,25 @@ function indexAt(stops: Stop[], along: number, axis: Axis, end: number): number 
 export function stopAt(metro: Metro, lane: number, along: number, axis: Axis = whole): Stop | null {
   const stops = metro.stops.get(lane) ?? []
   return stops[indexAt(stops, along, axis, metro.end)] ?? null
+}
+
+// until is the first stop that does not end before a place on the axis.
+function until(stops: Stop[], along: number, axis: Axis): number {
+  let lo = 0
+  let hi = stops.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (axis(stops[mid].to) < along) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+// leftAt is the stop a goroutine leaves in a step.
+export function leftAt(metro: Metro, lane: number, step: number): Stop | undefined {
+  const stops = metro.stops.get(lane) ?? []
+  const stop = stops[until(stops, step, whole)]
+  return stop?.to === step ? stop : undefined
 }
 
 // lastStop is where a goroutine was when it ended or the recording did.
@@ -271,15 +290,12 @@ const bendOf = (start: number, end: number, pace: Pace) => (pace === 'event' ? M
 export function legsOf(metro: Metro, layout: MetroLayout, lane: number, axis: Axis, pace: Pace): Leg[] {
   const stops = metro.stops.get(lane) ?? []
   const legs: Leg[] = []
-  let from = metro.forks.get(lane)
-  for (const s of stops) {
-    const [start, end] = [axis(s.from), axis(s.to)]
+  for (let i = until(stops, layout.from, axis); i < stops.length; i++) {
+    const [start, end] = [axis(stops[i].from), axis(stops[i].to)]
     if (start > layout.to) break
-    if (end >= layout.from) {
-      const y = layout.y(s)
-      legs.push({ start: layout.x(start), there: layout.x(start + bendOf(start, end, pace)), end: layout.x(end), from: from ? layout.y(from) : y, y })
-    }
-    from = s
+    const from = i ? stops[i - 1] : metro.forks.get(lane)
+    const y = layout.y(stops[i])
+    legs.push({ start: layout.x(start), there: layout.x(start + bendOf(start, end, pace)), end: layout.x(end), from: from ? layout.y(from) : y, y })
   }
   return legs
 }
@@ -338,7 +354,7 @@ export function dimmed(place: Place, focus: Focus | null, seq: Sequence): boolea
 export function placesOf(metro: Metro, lane: number, step: number): number[] {
   const stops = metro.stops.get(lane) ?? []
   const now = stopAt(metro, lane, step)
-  const before = stops.find((s) => s.to === step) ?? (now === stops[0] ? metro.forks.get(lane) : undefined)
+  const before = leftAt(metro, lane, step) ?? (now === stops[0] ? metro.forks.get(lane) : undefined)
   return [now, before, metro.pulls[step]?.by].flatMap((s) => (s ? [s.place] : []))
 }
 

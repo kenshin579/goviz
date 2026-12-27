@@ -7,7 +7,7 @@
   import { cutText, labelsOf } from '../lib/format'
   import { paintOf } from '../lib/lineColor'
   import {
-    NAME_ROW, crowds, dimmed, heightAt, lastStop, layoutMetro, legsOf, lineUnder, placesOf, placeText, placeTooltip, pullUnder, stopAt,
+    NAME_ROW, crowds, dimmed, heightAt, lastStop, layoutMetro, leftAt, legsOf, lineUnder, placesOf, placeText, placeTooltip, pullUnder, stopAt,
     type Place,
   } from '../lib/metro'
   import { TINT } from '../lib/palette'
@@ -40,7 +40,8 @@
   $: names = width ? namesWidth($metro?.places ?? [], width, $dict) : 0
   $: layout = $metro && layoutMetro($metro, { width, height }, names, $line)
   $: void [layout, axis, top, $position, $step, focus, hovered, $dict, $palette], draw()
-  $: follow($step, $metro, layout?.height, height)
+  $: tall = layout?.height // of its own, because layout is another one in every frame
+  $: follow($step, $metro, tall, height)
   $: if ($playing || $step >= 0) tip = hovered = null
 
   const measurer = document.createElement('canvas').getContext('2d')
@@ -180,7 +181,7 @@
     const here = [...m.stops.keys()].flatMap((lane) => {
       const at = $pace === 'event' ? heightAt(m, L, lane, $line, axis, $pace) : heightAt(m, L, lane, $position, (p) => p, $pace)
       // One that ends in this step is still shown where it was.
-      const gone = at === null && lane === own ? m.stops.get(lane)?.find((s) => s.to === $step) : undefined
+      const gone = at === null && lane === own ? leftAt(m, lane, $step) : undefined
       const y = gone ? L.y(gone) : at
       return y === null ? [] : [{ lane, y, gone: !!gone, named: L.row >= NAME_ROW || [own, hovered, focus?.lane].includes(lane) }]
     })

@@ -146,6 +146,7 @@
   .hint { font-size: 12px; color: var(--faint); }
   code { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
   @media (max-width: 960px) {
-    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* below the buttons, which would be out of sight in a small window */
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); order: 1; }
   }
 </style>
