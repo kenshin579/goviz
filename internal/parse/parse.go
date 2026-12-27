@@ -3,8 +3,10 @@
 package parse
 
 import (
+	"cmp"
 	"errors"
 	"io"
+	"slices"
 	"sort"
 
 	exptrace "golang.org/x/exp/trace"
@@ -27,11 +29,12 @@ type openRegion struct {
 type gobuilder struct {
 	g           model.Goroutine
 	created     bool
-	hasOpen     bool        // an interval is currently open
-	curState    model.State // state of the open interval
-	curReason   string      // block reason of the open interval (if blocked)
-	lastWait    string      // reason of the most recent GoWaiting transition
-	openStart   model.Time  // start time of the currently open interval
+	hasOpen     bool         // an interval is currently open
+	curState    model.State  // state of the open interval
+	curReason   string       // block reason of the open interval (if blocked)
+	lastWait    string       // reason of the most recent GoWaiting transition
+	openStart   model.Time   // start time of the currently open interval
+	waitStack   int          // where it last started waiting, as an Event.Stack
 	regionStack []openRegion // in-progress (unclosed) regions for this goroutine
 }
 
@@ -50,6 +53,9 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 	builders := map[int64]*gobuilder{}
 	var edges []model.CausalEdge
 	var logs []model.Log
+	var events []model.Event
+	stacks := newStackTable()
+	procs := 0
 	tasks := map[uint64]*model.Task{}
 	var minT, maxT model.Time
 	haveTime := false
@@ -138,6 +144,11 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 			}
 			t.End = now
 			continue
+		case exptrace.EventMetric:
+			if m := ev.Metric(); m.Name == "/sched/gomaxprocs:threads" {
+				procs = max(procs, int(m.Value.Uint64()))
+			}
+			continue
 		}
 
 		if ev.Kind() != exptrace.EventStateTransition {
@@ -150,7 +161,44 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 
 		id := int64(st.Resource.Goroutine())
 		from, to := st.Goroutine()
+		if from == to {
+			// The tracer starts a new generation about every second and writes the
+			// state of every goroutine again. Nothing changed, and these events carry
+			// no reason, so taking one for a new wait would lose why it is blocked.
+			continue
+		}
 		b := get(id)
+
+		// The goroutine that executed this event, if it acted on another one.
+		by := int64(ev.Goroutine())
+		if by == int64(exptrace.NoGoroutine) || by == id {
+			by = 0
+		}
+
+		e := model.Event{Time: now, Kind: kindOf(from, to), GoID: id, Proc: int64(ev.Proc())}
+		if to != exptrace.GoNotExist {
+			e.State, e.Reason = mapState(to, st.Reason)
+			e.Stack = stacks.id(st.Stack)
+		}
+		switch e.Kind {
+		case model.EventExisting:
+			// Unless it runs, whoever wrote its state is on some unrelated processor.
+			if to != exptrace.GoRunning {
+				e.Proc = model.NoProc
+			}
+			b.waitStack = e.Stack
+		case model.EventCreate:
+			b.g.Parent = by
+			e.By, e.ByStack = by, stacks.idBy(by, ev.Stack())
+		case model.EventBlock:
+			b.waitStack = e.Stack
+		case model.EventWake:
+			e.Reason, e.Stack = b.curReason, b.waitStack
+			e.By, e.ByStack = by, stacks.idBy(by, ev.Stack())
+		case model.EventYield:
+			e.Reason = st.Reason
+		}
+		events = append(events, e)
 
 		// Close any open interval at this transition time.
 		if b.hasOpen {
@@ -170,16 +218,13 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 
 		// Causal edge: a Waiting -> Runnable transition means the goroutine that
 		// executed this event woke up the resource goroutine.
-		if from == exptrace.GoWaiting && to == exptrace.GoRunnable {
-			unblocker := int64(ev.Goroutine())
-			if unblocker != int64(exptrace.NoGoroutine) && unblocker != id {
-				edges = append(edges, model.CausalEdge{
-					From:     unblocker,
-					To:       id,
-					Time:     now,
-					Category: causality.Classify(b.lastWait),
-				})
-			}
+		if from == exptrace.GoWaiting && to == exptrace.GoRunnable && by != 0 {
+			edges = append(edges, model.CausalEdge{
+				From:     by,
+				To:       id,
+				Time:     now,
+				Category: causality.Classify(b.lastWait),
+			})
 		}
 
 		// Remember the reason we entered Waiting, for edge classification.
@@ -251,6 +296,16 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 	}
 	sort.Slice(taskList, func(i, j int) bool { return taskList[i].Start < taskList[j].Start })
 
+	sites, siteOf := stacks.sites()
+	for i := range events {
+		e := &events[i]
+		e.Site, e.BySite = siteOf[e.Stack], siteOf[e.ByStack]
+		if e.Kind == model.EventExisting {
+			e.Time = minT
+		}
+	}
+	slices.SortStableFunc(events, func(a, b model.Event) int { return cmp.Compare(a.Time, b.Time) })
+
 	return &model.TraceSummary{
 		StartTime:  minT,
 		EndTime:    maxT,
@@ -258,7 +313,32 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 		Edges:      edges,
 		Logs:       logs,
 		Tasks:      taskList,
+		Procs:      procs,
+		Events:     events,
+		Sites:      sites,
+		Stacks:     stacks.stacks,
 	}, nil
+}
+
+// kindOf names the change from one trace GoState to another. A syscall counts as
+// waiting, the same way mapState shows it.
+func kindOf(from, to exptrace.GoState) model.EventKind {
+	switch {
+	case from == exptrace.GoUndetermined:
+		return model.EventExisting
+	case from == exptrace.GoNotExist:
+		return model.EventCreate
+	case to == exptrace.GoNotExist:
+		return model.EventEnd
+	case to == exptrace.GoRunning:
+		return model.EventRun
+	case to == exptrace.GoRunnable && from == exptrace.GoRunning:
+		return model.EventYield
+	case to == exptrace.GoRunnable:
+		return model.EventWake
+	default:
+		return model.EventBlock
+	}
 }
 
 // mapState converts a trace GoState into our display State plus a reason.

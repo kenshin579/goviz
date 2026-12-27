@@ -11,10 +11,12 @@ import (
 // Classify maps a goroutine's block reason to an edge category. The matching is
 // substring-based and case-insensitive because reason strings vary across Go
 // versions (e.g. "chan receive", "chan send", "sync.Mutex.Lock", "semacquire").
+// A select waits on channels only, so whatever wakes it is a channel operation.
 func Classify(reason string) model.EdgeCategory {
 	r := strings.ToLower(reason)
 	switch {
-	case strings.Contains(r, "chan"):
+	case strings.Contains(r, "chan"),
+		strings.Contains(r, "select"):
 		return model.CategoryChannel
 	case strings.Contains(r, "sync"),
 		strings.Contains(r, "mutex"),

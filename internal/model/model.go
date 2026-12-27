@@ -58,10 +58,69 @@ type Task struct {
 	End    Time   `json:"end"`
 }
 
+// EventKind names a change in a goroutine's scheduling state.
+type EventKind string
+
+const (
+	EventExisting EventKind = "existing" // was already there when the trace started
+	EventCreate   EventKind = "create"   // was started by By with a go statement
+	EventBlock    EventKind = "block"    // started waiting for something
+	EventWake     EventKind = "wake"     // stopped waiting and queued for a processor
+	EventRun      EventKind = "run"      // got a processor
+	EventYield    EventKind = "yield"    // lost its processor but could keep running
+	EventEnd      EventKind = "end"      // returned
+)
+
+// NoProc is Event.Proc when no processor was involved.
+const NoProc int64 = -1
+
+// Event is one state change of one goroutine. TraceSummary.Events lists them in
+// time order, so a view can step through a trace one change at a time.
+//
+// Numbers that may be 0 use omitempty rather than omitzero: Wails makes only those
+// optional in the generated TypeScript.
+type Event struct {
+	// Time is when the change happened. For EventExisting it is the start of the
+	// trace: the tracer writes a goroutine's state before anything else about that
+	// goroutine, so the state has held since then.
+	Time  Time      `json:"time"`
+	Kind  EventKind `json:"kind"`
+	GoID  int64     `json:"goId"`
+	State State     `json:"state,omitempty"` // state from here on, empty after EventEnd
+	// Proc is the processor (P) that made the change, or NoProc. For EventRun it is
+	// the one GoID runs on, for EventCreate and EventWake the one By runs on.
+	Proc int64 `json:"proc"`
+	// By is the goroutine that created or woke GoID. It is 0 for other kinds, and
+	// when no goroutine did it: a timer, the network poller, a finished syscall.
+	By int64 `json:"by,omitempty"`
+	// Reason is what GoID waits for (EventBlock) or waited for (EventWake), in the
+	// words of Interval.BlockReason. For EventYield it is why the processor was lost.
+	Reason string `json:"reason,omitempty"`
+	// Site is the line of the traced program GoID is at: where it waits or waited,
+	// where it lost its processor, or where a new goroutine begins. BySite is the
+	// line that created or woke it. Both index TraceSummary.Sites, 0 is unknown.
+	// The tracer does not record where a goroutine waited if the wait began before
+	// the trace and ended within its first second or so.
+	Site   int `json:"site,omitempty"`
+	BySite int `json:"bySite,omitempty"`
+	// Stack and ByStack are the full stacks behind Site and BySite. They index
+	// TraceSummary.Stacks, 0 is unknown.
+	Stack   int `json:"-"`
+	ByStack int `json:"-"`
+}
+
+// Frame is one line of code in a stack.
+type Frame struct {
+	Func string `json:"func"`
+	File string `json:"file"` // as recorded in the trace, always with forward slashes
+	Line int    `json:"line"`
+}
+
 // Goroutine is one goroutine's full lifetime and timeline.
 type Goroutine struct {
 	ID        int64      `json:"id"`
-	Name      string     `json:"name"` // best-effort start function, may be ""
+	Name      string     `json:"name"`             // best-effort start function, may be ""
+	Parent    int64      `json:"parent,omitempty"` // creator, 0 if created before the trace
 	CreatedAt Time       `json:"createdAt"`
 	EndedAt   Time       `json:"endedAt"` // 0 if it never ended within the trace
 	Intervals []Interval `json:"intervals"`
@@ -95,4 +154,12 @@ type TraceSummary struct {
 	Edges      []CausalEdge `json:"edges"`
 	Logs       []Log        `json:"logs,omitempty"`
 	Tasks      []Task       `json:"tasks,omitempty"`
+	// Procs is how many processors the program could use at most (GOMAXPROCS).
+	Procs  int     `json:"procs"`
+	Events []Event `json:"events"`
+	// Sites are the lines Event.Site and Event.BySite point to. Sites[0] is empty.
+	Sites []Frame `json:"sites"`
+	// Stacks are what Event.Stack and Event.ByStack point to, innermost call first.
+	// Stacks[0] is empty. Views get Sites instead, so these stay on the Go side.
+	Stacks [][]Frame `json:"-"`
 }
