@@ -18,6 +18,50 @@ export namespace model {
 	        this.category = source["category"];
 	    }
 	}
+	export class Event {
+	    time: number;
+	    kind: string;
+	    goId: number;
+	    state?: string;
+	    proc: number;
+	    by?: number;
+	    reason?: string;
+	    site?: number;
+	    bySite?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Event(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = source["time"];
+	        this.kind = source["kind"];
+	        this.goId = source["goId"];
+	        this.state = source["state"];
+	        this.proc = source["proc"];
+	        this.by = source["by"];
+	        this.reason = source["reason"];
+	        this.site = source["site"];
+	        this.bySite = source["bySite"];
+	    }
+	}
+	export class Frame {
+	    func: string;
+	    file: string;
+	    line: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Frame(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.func = source["func"];
+	        this.file = source["file"];
+	        this.line = source["line"];
+	    }
+	}
 	export class Region {
 	    start: number;
 	    end: number;
@@ -59,6 +103,7 @@ export namespace model {
 	export class Goroutine {
 	    id: number;
 	    name: string;
+	    parent?: number;
 	    createdAt: number;
 	    endedAt: number;
 	    intervals: Interval[];
@@ -72,6 +117,7 @@ export namespace model {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.name = source["name"];
+	        this.parent = source["parent"];
 	        this.createdAt = source["createdAt"];
 	        this.endedAt = source["endedAt"];
 	        this.intervals = this.convertValues(source["intervals"], Interval);
@@ -145,6 +191,9 @@ export namespace model {
 	    edges: CausalEdge[];
 	    logs?: Log[];
 	    tasks?: Task[];
+	    procs: number;
+	    events: Event[];
+	    sites: Frame[];
 	
 	    static createFrom(source: any = {}) {
 	        return new TraceSummary(source);
@@ -158,6 +207,9 @@ export namespace model {
 	        this.edges = this.convertValues(source["edges"], CausalEdge);
 	        this.logs = this.convertValues(source["logs"], Log);
 	        this.tasks = this.convertValues(source["tasks"], Task);
+	        this.procs = source["procs"];
+	        this.events = this.convertValues(source["events"], Event);
+	        this.sites = this.convertValues(source["sites"], Frame);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

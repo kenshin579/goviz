@@ -16,7 +16,7 @@ func TestClassify(t *testing.T) {
 		{"sync.Mutex.Lock", model.CategoryMutex},
 		{"sync.WaitGroup.Wait", model.CategoryMutex},
 		{"semacquire", model.CategoryMutex},
-		{"select", model.CategoryOther},
+		{"select", model.CategoryChannel},
 		{"", model.CategoryOther},
 		{"GC mark assist wait", model.CategoryOther},
 	}
