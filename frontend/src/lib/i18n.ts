@@ -2,7 +2,7 @@
 // (docs/design/UI 사용성 개선 제안/GoViz Onboarding.dc.html, `copy` object).
 // Pure: components read a derived dict store from stores/prefs.ts.
 import type { IntervalState } from './format'
-import type { EdgeCategory } from './types'
+import type { EdgeCategory, ObjectKind } from './types'
 import type { Lang } from './prefs'
 
 export interface TourStep {
@@ -61,6 +61,7 @@ export interface Dict {
   notAlive: string
   cats: Record<EdgeCategory, string>
   inferred: string
+  objects: Record<ObjectKind, (name: string) => string>
   legFocusHint: string
   stepLabel: string
   skip: string
@@ -122,6 +123,13 @@ const en: Dict = {
   notAlive: 'not alive',
   cats: { channel: 'channel', mutex: 'mutex', other: 'other' },
   inferred: 'inferred',
+  objects: {
+    channel: (name) => `channel ${name}`,
+    mutex: (name) => `mutex ${name}`,
+    waitgroup: (name) => `WaitGroup ${name}`,
+    cond: (name) => `Cond ${name}`,
+    library: (name) => `inside ${name}`,
+  },
   legFocusHint: 'click a goroutine to focus its causal chain',
   stepLabel: 'STEP {n} OF {total}',
   skip: 'Skip',
@@ -200,6 +208,13 @@ const ko: Dict = {
   notAlive: '종료·미생성',
   cats: { channel: '채널', mutex: '뮤텍스', other: '기타' },
   inferred: '추정',
+  objects: {
+    channel: (name) => `채널 ${name}`,
+    mutex: (name) => `뮤텍스 ${name}`,
+    waitgroup: (name) => `WaitGroup ${name}`,
+    cond: (name) => `Cond ${name}`,
+    library: (name) => `${name} 내부`,
+  },
   legFocusHint: '고루틴을 클릭하면 인과 체인이 강조됩니다',
   stepLabel: '단계 {n} / {total}',
   skip: '건너뛰기',

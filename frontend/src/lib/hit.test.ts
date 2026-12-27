@@ -4,13 +4,13 @@ import type { Lane } from './timelineLayout'
 
 const laneA: Lane = {
   goroutineId: 1, label: 'a', y: 0, height: 18, totalHeight: 26,
-  rects: [{ x: 0, width: 100, state: 'running', color: '#0a0', blockReason: '' }],
+  rects: [{ x: 0, width: 100, start: 0, state: 'running', color: '#0a0', blockReason: '' }],
   regions: [{ x: 10, width: 40, depth: 0, name: 'db', start: 100, end: 500 }],
   logs: [{ x: 70, category: 'c', message: 'm' }],
 }
 const laneB: Lane = {
   goroutineId: 2, label: 'b', y: 30, height: 18, totalHeight: 18,
-  rects: [{ x: 0, width: 100, state: 'running', color: '#0a0', blockReason: '' }],
+  rects: [{ x: 0, width: 100, start: 0, state: 'running', color: '#0a0', blockReason: '' }],
   regions: [], logs: [],
 }
 const lanes = [laneA, laneB]

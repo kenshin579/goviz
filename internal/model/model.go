@@ -71,6 +71,52 @@ const (
 	EventEnd      EventKind = "end"      // returned
 )
 
+// Op is what a goroutine did to a SyncObject.
+type Op string
+
+const (
+	// What a goroutine waits to do (Event.Op).
+	OpSend    Op = "send"
+	OpReceive Op = "receive"
+	OpSelect  Op = "select" // one of several cases, and it is not known which
+	OpLock    Op = "lock"
+	OpWait    Op = "wait" // for a sync.WaitGroup or a sync.Cond
+	OpSleep   Op = "sleep"
+
+	// What ends a wait (Event.ByOp), next to OpSend, OpReceive and OpSelect.
+	OpClose  Op = "close"
+	OpCancel Op = "cancel" // of a context
+	OpUnlock Op = "unlock"
+	OpDone   Op = "done"
+	OpSignal Op = "signal" // or broadcast
+	OpTimer  Op = "timer"  // no goroutine did it: time.Sleep, time.After, a ticker
+)
+
+// ObjectKind is what sort of thing a SyncObject is.
+type ObjectKind string
+
+const (
+	ObjectChannel   ObjectKind = "channel" // also the channel behind ctx.Done()
+	ObjectMutex     ObjectKind = "mutex"   // sync.Mutex or sync.RWMutex
+	ObjectWaitGroup ObjectKind = "waitgroup"
+	ObjectCond      ObjectKind = "cond"
+	// ObjectLibrary is not one object: Name is the function the program called, and
+	// the wait was somewhere inside it, on something the program cannot see.
+	ObjectLibrary ObjectKind = "library"
+)
+
+// SyncObject is a channel, a lock or something else that goroutines wait for. It is not
+// called Object, as that would hide JavaScript's own in the generated bindings.
+type SyncObject struct {
+	Kind ObjectKind `json:"kind"`
+	// Name is what the program calls it: "jobs", "s.mu", "ctx.Done()". It comes from
+	// the outermost function that has a name for it. Different objects with the same
+	// name are numbered: "reply #1", "reply #2". Objects with the same name and no
+	// number may also be one: the source does not say whether chans[i] is still the
+	// channel it was before.
+	Name string `json:"name"`
+}
+
 // NoProc is Event.Proc when no processor was involved.
 const NoProc int64 = -1
 
@@ -100,9 +146,17 @@ type Event struct {
 	// where it lost its processor, or where a new goroutine begins. BySite is the
 	// line that created or woke it. Both index TraceSummary.Sites, 0 is unknown.
 	// The tracer does not record where a goroutine waited if the wait began before
-	// the trace and ended within its first second or so.
+	// the trace and ended within its first second or so. When a goroutine started by
+	// WaitGroup.Go wakes someone by returning, BySite is the line that started it.
 	Site   int `json:"site,omitempty"`
 	BySite int `json:"bySite,omitempty"`
+	// Object is what GoID waits or waited for, as an index in TraceSummary.Objects. 0
+	// is unknown. It is set for EventBlock, EventWake and a blocked EventExisting, and
+	// so is Op, what GoID wants to do with it. When GoID waits in a select, both are
+	// about the case that ended the wait. ByOp is what By did to end it (EventWake).
+	Object int `json:"object,omitempty"`
+	Op     Op  `json:"op,omitempty"`
+	ByOp   Op  `json:"byOp,omitempty"`
 	// Stack and ByStack are the full stacks behind Site and BySite. They index
 	// TraceSummary.Stacks, 0 is unknown.
 	Stack   int `json:"-"`
@@ -114,6 +168,9 @@ type Frame struct {
 	Func string `json:"func"`
 	File string `json:"file"` // as recorded in the trace, always with forward slashes
 	Line int    `json:"line"`
+	// Own is whether the line belongs to the traced program itself, not to the
+	// standard library, a dependency or generated code.
+	Own bool `json:"-"`
 }
 
 // Goroutine is one goroutine's full lifetime and timeline.
@@ -159,6 +216,9 @@ type TraceSummary struct {
 	Events []Event `json:"events"`
 	// Sites are the lines Event.Site and Event.BySite point to. Sites[0] is empty.
 	Sites []Frame `json:"sites"`
+	// Objects are what Event.Object points to. Objects[0] is empty. Package naming
+	// fills them in, from the source code of the traced program.
+	Objects []SyncObject `json:"objects,omitempty"`
 	// Stacks are what Event.Stack and Event.ByStack point to, innermost call first.
 	// Stacks[0] is empty. Views get Sites instead, so these stay on the Go side.
 	Stacks [][]Frame `json:"-"`

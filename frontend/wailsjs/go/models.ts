@@ -28,6 +28,9 @@ export namespace model {
 	    reason?: string;
 	    site?: number;
 	    bySite?: number;
+	    object?: number;
+	    op?: string;
+	    byOp?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Event(source);
@@ -44,6 +47,9 @@ export namespace model {
 	        this.reason = source["reason"];
 	        this.site = source["site"];
 	        this.bySite = source["bySite"];
+	        this.object = source["object"];
+	        this.op = source["op"];
+	        this.byOp = source["byOp"];
 	    }
 	}
 	export class Frame {
@@ -164,6 +170,20 @@ export namespace model {
 	    }
 	}
 	
+	export class SyncObject {
+	    kind: string;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SyncObject(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	    }
+	}
 	export class Task {
 	    id: number;
 	    parent: number;
@@ -194,6 +214,7 @@ export namespace model {
 	    procs: number;
 	    events: Event[];
 	    sites: Frame[];
+	    objects?: SyncObject[];
 	
 	    static createFrom(source: any = {}) {
 	        return new TraceSummary(source);
@@ -210,6 +231,7 @@ export namespace model {
 	        this.procs = source["procs"];
 	        this.events = this.convertValues(source["events"], Event);
 	        this.sites = this.convertValues(source["sites"], Frame);
+	        this.objects = this.convertValues(source["objects"], SyncObject);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

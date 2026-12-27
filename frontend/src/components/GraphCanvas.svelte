@@ -19,6 +19,7 @@
   import { edgesCrossed, cometPoint, FLASH_MS, MAX_PARTICLES } from '../lib/flash'
   import type { Goroutine, CausalEdge } from '../lib/types'
   import { nodeAtPoint, distToSegment } from '../lib/hit'
+  import { wokenThrough } from '../lib/objects'
   import { nodeTooltip, edgeTooltip } from '../lib/tooltip'
   import { causalNeighbors } from '../lib/causalFocus'
   import { collapseGraph } from '../lib/graphCollapse'
@@ -326,7 +327,9 @@
     if (best) {
       const s = best.l.source as unknown as GraphNode
       const t = best.l.target as unknown as GraphNode
-      tip = { text: edgeTooltip(best.l.category, labelOf(s.id), labelOf(t.id), $dict), x: px, y: py }
+      const ids = (n: GraphNode) => n.group?.memberIds ?? [n.id]
+      const objects = $summary ? wokenThrough($summary, ids(s), ids(t)) : []
+      tip = { text: edgeTooltip(best.l.category, objects, labelOf(s.id), labelOf(t.id), $dict), x: px, y: py }
     } else {
       tip = null
     }

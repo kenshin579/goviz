@@ -12,8 +12,8 @@ The inspiration, [divan/gotrace](https://github.com/divan/gotrace), made gorouti
 
 ## Features
 
-- **Timeline** — one lane per goroutine; colored segments for running / runnable / blocked state; hover an interval to see its block reason (e.g. `chan receive`).
-- **Live graph** — goroutines as nodes colored by their state *at the current playhead*, connected by inferred causal edges; edges light up when they fire near the playhead.
+- **Timeline** — one lane per goroutine; colored segments for running / runnable / blocked state; hover an interval to see its block reason and what it waited for, by the name your code gives it (e.g. `chan receive · channel jobs`).
+- **Live graph** — goroutines as nodes colored by their state *at the current playhead*, connected by inferred causal edges; edges light up when they fire near the playhead. Hover an edge to see which channels or locks it goes through.
 - **Playback** — play / pause / scrub / speed (0.25×–4×), Space to toggle. The timeline and graph stay in lockstep on one shared playhead.
 - **Focus** — parked `runtime.*` system goroutines are hidden by default (toggle to show); click a goroutine to cross-highlight it in both views.
 
@@ -31,7 +31,11 @@ The top half is the **timeline** — one lane per goroutine, with green/gray/red
 
 ## Honest limitations
 
-The Go execution trace records *that* one goroutine unblocked another and *why it was blocked* (channel, mutex, …), but it does **not** record channel identities or transferred values. So causal edges are **inferred** — the UI labels them "(inferred)" rather than claiming a specific channel. Goroutines that stay parked for the whole trace (many runtime internals) only appear at the trace's end, because that's all the trace says about them.
+The Go execution trace records *that* one goroutine unblocked another and *why it was blocked* (channel, mutex, …), but it does **not** record channel identities or transferred values. GoViz works out which channel or lock it was from your **source code**: it reads the lines where a goroutine waits and where it is woken, and follows the variables to where they come from. So causal edges and names are **inferred**, and the UI says so. When the source leaves a doubt, there is no name rather than a wrong one. Different things with the same name get numbers (`reply #1`, `reply #2`); without a number they may be one and the same.
+
+Names need the source where it was when the program was built, unchanged since then. A trace from another machine, or from a program built with `-trimpath`, still opens, only without names.
+
+Goroutines that stay parked for the whole trace (many runtime internals) only appear at the trace's end, because that's all the trace says about them.
 
 ## Requirements
 
@@ -67,11 +71,11 @@ or `go test -trace trace.out ./...`. Then launch the app and choose **Open trace
 ## How it works
 
 ```
-trace.out → internal/parse → model.TraceSummary (JSON) → Wails binding
+trace.out → internal/parse → internal/naming → model.TraceSummary (JSON) → Wails binding
           → frontend store → pure view logic (src/lib) → canvas renderers
 ```
 
-The Go side parses the trace into a fully rendering-ready `TraceSummary` (goroutine timelines + inferred causal edges) in a single forward pass; the frontend never re-parses. View math (time/pixel scales, layout, hit-testing, the at-time-t state) lives in small, unit-tested TypeScript modules, while the Svelte canvas components stay thin.
+The Go side parses the trace into a fully rendering-ready `TraceSummary` (goroutine timelines + inferred causal edges) in a single forward pass, then names the channels and locks from the source code; the frontend never re-parses. View math (time/pixel scales, layout, hit-testing, the at-time-t state) lives in small, unit-tested TypeScript modules, while the Svelte canvas components stay thin.
 
 ## Tech stack
 
