@@ -60,8 +60,8 @@
   $: lately = $sequence ? arrowsOf($sequence, pillars, share, Math.max(0, first), $step + 1) : []
   $: turning = $playing && !calm
   $: turn(turning)
+  $: if ($playing || $step >= 0) forget() // before it draws, or the pillar would stay lit
   $: void [width, height, shapes, groups, lately, $line, $step, hovered, $dict, $palette], turning || draw()
-  $: if ($playing || $step >= 0) forget()
 
   const nameOf = (goId: number) => labels.get(goId) ?? `g${goId}`
   function forget() {
