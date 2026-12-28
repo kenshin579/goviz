@@ -55,6 +55,16 @@ describe('countsAt', () => {
     expect(countsAt(crowd, -1, axis)).toEqual(none)
     expect(countsAt(crowd, 100, axis)).toEqual(none)
     expect(countsAt(crowd, 900, axis)).toEqual(none)
+    expect(countsAt(crowd, 100, axis, 11)).toEqual(none)
+  })
+})
+
+describe('countsAt the end of the recording', () => {
+  it('still has those that were there until then', () => {
+    const waits = { running: 0, runnable: 0, blocked: 1 }
+    expect(countsAt(crowd, 100, axis, 10)).toEqual(waits)
+    expect(countsAt(crowd, 85, axis, 10)).toEqual(waits)
+    expect(countsAt(crowdOf([]), 100, axis, 10)).toEqual({ running: 0, runnable: 0, blocked: 0 })
   })
 })
 

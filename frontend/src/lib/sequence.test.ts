@@ -209,6 +209,13 @@ describe('spanAt', () => {
     expect(spanAt(seq.spans.get(CH), byEvent, 3)).toBeNull()
   })
 
+  it('still has who was there until the end of the recording', () => {
+    const stays = [{ from: 0, to: 9, state: 'blocked' }] as const
+    expect(spanAt([...stays], byEvent, 9)).toBeNull()
+    expect(spanAt([...stays], byEvent, 9, 9)).toBe(stays[0])
+    expect(spanAt([...stays], byEvent, 9, 10)).toBeNull()
+  })
+
   it('finds the same as going through all of them, also when several began at once', () => {
     const sum = play(2, '1 run', '2 create 1', '1 block a receive', '+0 2 run', '+0 1 wake 2 send', '+0 1 run', '2 end', '1 block b receive', '1 wake', '1 run', '1 end')
     const t = makeTrack(sum)

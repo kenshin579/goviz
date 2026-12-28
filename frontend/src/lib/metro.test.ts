@@ -262,6 +262,20 @@ describe('layoutMetro', () => {
     expect(high.band(42).top + high.band(42).height).toBeCloseTo(high.height - 6)
   })
 
+  it('has rows that can be told apart also then, unless there are too many of those as well', () => {
+    const with40 = (rows: number) => {
+      const places = Array.from({ length: 40 }, () => metro.places[2])
+      const crowded = { ...metro.places[1], rows }
+      return layoutMetro({ ...metro, places: [crowded, ...places] }, { width: 800, height: 550 }, 100, 0)
+    }
+    expect(with40(3).row).toBeCloseTo(2.5)
+    expect(with40(80).row).toBeCloseTo(2.5)
+    expect(with40(80).band(0).height).toBeCloseTo(80.55 * 2.5)
+    const many = with40(2000)
+    expect(many.row).toBeLessThan(0.2)
+    expect(many.band(0).height).toBeCloseTo(18 + 550 * 0.4, 0)
+  })
+
   it('takes a window without any room', () => {
     const none = layoutMetro(metro, { width: 0, height: 0 }, 0, 3)
     expect(Number.isFinite(none.x(3)) && Number.isFinite(none.y({ place: 0, row: 0 }))).toBe(true)

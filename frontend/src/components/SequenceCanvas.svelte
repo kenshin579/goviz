@@ -196,7 +196,8 @@
       if (!inSight(i) || last < HEAD || last > height + 5) continue
       const alpha = (!focus || focus.bright.has(i) ? 1 : P.ghost) * ($step < count - 1 ? LATER : 1)
       cross(P.state.blocked, alpha, L.x(i), last)
-      if (seq.crowds.has(i)) label(times(many), L.x(i) + 12, last, 'left', false, alpha)
+      // At the end the counts below the line say it.
+      if (seq.crowds.has(i) && $line < count) label(times(many), L.x(i) + 12, last, 'left', false, alpha)
     }
     ctx.font = `500 11px ${SANS}`
     for (const [y, text, off] of [[rowY(0), $dict.atStart, -9], [last, $dict.atEnd, 14]] as const) {
@@ -297,7 +298,7 @@
     drawMembers($step, current, true)
     // How many of those that share a lane are in which state now.
     for (const [i, crowd] of seq.crowds) {
-      if (inSight(i)) writeCounts(ctx, P, countsAt(crowd, $line, axis), L.x(i), now + 12, !focus || focus.bright.has(i) ? 1 : P.ghost, 0, L.width)
+      if (inSight(i)) writeCounts(ctx, P, countsAt(crowd, $line, axis, count), L.x(i), now + 12, !focus || focus.bright.has(i) ? 1 : P.ghost, 0, L.width)
     }
 
     // The names stay on top.

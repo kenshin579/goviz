@@ -1,5 +1,5 @@
 import { labelParts, times } from './format'
-import { bigGroups, bundlesOf, groupGoroutines, type Bundle } from './grouping'
+import { bigGroups, bundlesOf, groupGoroutines, type Bundle, type GoroutineGroup } from './grouping'
 import { orderLanes, type Link } from './laneOrder'
 import type { Track } from './steps'
 import type { Goroutine, ObjectKind, TraceEvent, TraceObject, TraceSummary } from './types'
@@ -160,14 +160,15 @@ export function makeLanes(view: TraceSummary, track: Track, closed: Set<string> 
   const order = orderLanes(all.length, links)
   const place = new Map(order.map((lane, i) => [lane, i]))
 
-  const isShut = new Set(bundles.map((b) => b.group))
   const big = new Set(bigGroups(view.goroutines))
+  // A group can also be one of those that are left over.
+  const isShut = ({ members }: GoroutineGroup, among: Bundle[]) => among.some((b) => b.members.includes(members[0]))
   const groups = groupGoroutines(view.goroutines)
-    .filter((g) => isShut.has(g.key) || big.has(g.key))
-    .map(({ key, name, members }): Group => {
-      const without = new Set([...closed].filter((k) => k !== key))
-      const fixed = isShut.has(key) && bundled(without).some((b) => b.group === key)
-      return { key, name, count: members.length, closed: isShut.has(key), fixed }
+    .filter((g) => big.has(g.key) || bundles.some((b) => b.group === g.key))
+    .map((g): Group => {
+      const shut = isShut(g, bundles)
+      const fixed = shut && isShut(g, bundled(new Set([...closed].filter((k) => k !== g.key))))
+      return { key: g.key, name: g.name, count: g.members.length, closed: shut, fixed }
     })
   return {
     list: order.map((i) => all[i]),

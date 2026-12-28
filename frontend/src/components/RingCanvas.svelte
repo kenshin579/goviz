@@ -278,22 +278,23 @@
       const [x, y] = S.at(i, pillars[i].to)
       const alpha = bright(lane) * ($step < count - 1 ? 0.4 : 1)
       cross(P.state.blocked, alpha, x, y + 8)
-      if (seq.crowds.has(lane)) write(times(many), x + 26, y + 8, SMALL, P.text, alpha)
+      if (seq.crowds.has(lane) && $line < count) write(times(many), x + 26, y + 8, SMALL, P.text, alpha)
     }
 
     // Where everyone is now.
     for (const i of order) {
       const { lane } = pillars[i]
       const [x, y] = S.at(i, now)
-      const span = spanAt(seq.spans.get(lane), axis, $line)
+      const span = spanAt(seq.spans.get(lane), axis, $line, count)
       const r = dotOf(i)
+      if (span && $line >= count && seq.stuck.has(lane)) continue // there is a cross
       if (span) dot(x, y, i === own ? r + 1.5 : r, bright(lane), P.state[span.state], i === own ? P.ring : P.canvasBg, 2)
       else if (i === own) dot(x, y, r, bright(lane), P.canvasBg, P.muted, 2) // it just ended
     }
     for (const i of order) {
       const crowd = seq.crowds.get(pillars[i].lane)
       const [x, y] = S.at(i, now)
-      if (crowd) writeCounts(ctx, P, countsAt(crowd, $line, axis), x, y + dotOf(i) + 11, bright(pillars[i].lane), LEFT, width)
+      if (crowd) writeCounts(ctx, P, countsAt(crowd, $line, axis, count), x, y + dotOf(i) + 11, bright(pillars[i].lane), LEFT, width)
     }
     for (const { lane, ids } of membersAt(seq, t.steps[$step].event)) {
       const i = place(lane)

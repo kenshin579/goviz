@@ -209,8 +209,10 @@ export function crowds(metro: Metro, position: number): number[] {
 
 const BEND = 0.5 // steps, for a line to get to another place
 const MIN_STEP = 7 // pixels
+const MIN_ROW = 2.5 // even when the places alone are higher than the window, but not for
+const CROWD = 0.4 // so many lines that this much of the window goes to them. Of thousands one only sees where they pile up
 const MAX_ROW = 40
-export const NAME_ROW = 10 // rows this high have room for a name each. Of hundreds one only sees where they pile up
+export const NAME_ROW = 10 // rows this high have room for a name each
 const MIN_BAND = 18 // for a name
 const GAP = 5 // between places
 const EDGE = 6 // above the first and below the last one
@@ -245,8 +247,9 @@ export function layoutMetro(metro: Metro, room: { width: number; height: number 
   const gaps = GAP * (metro.places.length - 1) + 2 * EDGE
   const heights = (row: number) => metro.places.map((p) => Math.max(MIN_BAND, (p.rows + AIR) * row))
   const total = (row: number) => sum(heights(row), (h) => h) + gaps
+  const fits = (row: number) => total(row) <= room.height || (row <= MIN_ROW && total(row) <= total(0) + room.height * CROWD)
   let row = 0
-  for (let more = MAX_ROW / 2; more > 1e-4; more /= 2) if (total(row + more) <= room.height) row += more
+  for (let more = MAX_ROW / 2; more > 1e-4; more /= 2) if (fits(row + more)) row += more
   const height = Math.max(room.height, total(row))
   const bands: { top: number; height: number }[] = []
   let top = EDGE + (height - total(row)) / 2

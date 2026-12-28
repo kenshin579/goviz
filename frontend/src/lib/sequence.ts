@@ -174,8 +174,9 @@ export function markAt(seq: Sequence, layout: Layout, axis: Axis, x: number, y: 
   return best
 }
 
-// spanAt is what a goroutine did at a row, or null.
-export function spanAt(spans: Span[] = [], axis: Axis, row: number): Span | null {
+// spanAt is what a goroutine did at a row, or null. Who is there until end, where the recording
+// stops, is still there then.
+export function spanAt(spans: Span[] = [], axis: Axis, row: number, end = Infinity): Span | null {
   let lo = 0
   let hi = spans.length
   while (lo < hi) {
@@ -184,7 +185,7 @@ export function spanAt(spans: Span[] = [], axis: Axis, row: number): Span | null
     else hi = mid
   }
   const last = spans[lo - 1] // that began before
-  return last && row < axis(last.to) ? last : null
+  return last && (row < axis(last.to) || last.to >= end) ? last : null
 }
 
 // linkName is what a wake-up or a wait went through, "" when unknown.

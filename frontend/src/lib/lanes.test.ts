@@ -127,6 +127,15 @@ describe('goroutines that share a lane', () => {
     expect(list[place.get(151)!].key).toBe('g151') // it did something
   })
 
+  it('may be a big group that has too little to do for a lane of its own', () => {
+    const sum = crowd(MAX_LANES + 60)
+    sum.goroutines.forEach((g, i) => i > 30 && Object.assign(g, { label: `kind${i}`, nth: 0 }))
+    for (const g of sum.goroutines.slice(31)) sum.events!.push(...Array.from({ length: 40 }, () => ({ time: 9999, kind: 'yield', goId: g.id }) as const))
+    const lanes = of(sum)
+    expect(lanes.list[lanes.goroutine.get(2)!].name).toBe('') // among the others
+    expect(lanes.groups).toEqual([{ key: 'w', name: 'w', count: 30, closed: true, fixed: true }])
+  })
+
   it('have a switch only where it can be needed', () => {
     expect(of(crowd(24)).groups).toEqual([])
     expect(of(crowd(25)).groups).toMatchObject([{ closed: false }])

@@ -70,7 +70,12 @@ function indexAt(c: Crowd, along: number, axis: Axis): number {
   return lo - 1
 }
 
-export const countsAt = (c: Crowd, along: number, axis: Axis): Counts => c.counts[indexAt(c, along, axis)] ?? { running: 0, runnable: 0, blocked: 0 }
+// countsAt is how many are in which state at a place on the axis. Who is there until end, where
+// the recording stops, is still there then.
+export function countsAt(c: Crowd, along: number, axis: Axis, end = Infinity): Counts {
+  const i = indexAt(c, along, axis)
+  return c.counts[c.at[i] >= end ? i - 1 : i] ?? { running: 0, runnable: 0, blocked: 0 }
+}
 
 // Shares is how much of the crowd can not run, as parts of the most that were there at once:
 // first those that wait for a processor, then all that wait.

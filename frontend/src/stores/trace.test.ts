@@ -4,6 +4,7 @@ import { createTraceStore } from './trace'
 import { MAX_LANES } from '../lib/lanes'
 import { EVENT_MS, TIME_MS, type Pace } from '../lib/playback'
 import { goroutine, handoff, MAIN_GO } from '../lib/testTrace'
+import type { TraceSummary } from '../lib/types'
 
 const opened = (summary = handoff()) => ({ path: '/tmp/trace.out', summary })
 
