@@ -8,8 +8,8 @@ import {
 } from './metro'
 import { focusOn, makeSequence } from './sequence'
 import { makeTrack } from './steps'
-import { goroutine, handoff } from './testTrace'
-import type { TraceEvent, TraceSummary } from './types'
+import { goroutine, handoff, play } from './testTrace'
+import type { TraceSummary } from './types'
 
 function build(sum: TraceSummary, view = sum) {
   const track = makeTrack(sum)
@@ -21,28 +21,6 @@ const [SEND, MAIN] = [seq.goroutine.get(2)!, seq.goroutine.get(1)!]
 const byEvent: Axis = (p) => p
 const names = (m: Metro) => m.places.map((p) => (p.what === 'wait' ? `${p.object?.name ?? '?'} ${p.wait}`.trim() : p.what))
 const L = t('en')
-
-// Goroutines 1 to n do what script says, one event after another. "2 block jobs receive"
-// blocks goroutine 2, "2 wake 1" is woken by goroutine 1.
-function play(n: number, ...script: string[]): TraceSummary {
-  const objects: TraceSummary['objects'] = [{ kind: 'channel', name: '' }]
-  const waits = new Map<number, Partial<TraceEvent>>()
-  const events = script.map((line, i): TraceEvent => {
-    const [id, kind, a, b] = line.split(' ')
-    const goId = Number(id)
-    const e = { time: (i + 1) * 10, kind: kind as TraceEvent['kind'], goId }
-    if (kind === 'run') return { ...e, state: 'running', proc: 0 }
-    if (kind === 'create') return { ...e, state: 'runnable', by: Number(a) || undefined }
-    if (kind === 'end') return e
-    if (kind === 'wake') return { ...e, ...waits.get(goId), state: 'runnable', by: Number(a) || undefined }
-    let object = objects.findIndex((o) => o.name === a)
-    if (a && a !== '?' && object < 0) object = objects.push({ kind: a.startsWith('mu') ? 'mutex' : a.startsWith('lib') ? 'library' : 'channel', name: a }) - 1
-    waits.set(goId, { object: a === '?' ? undefined : object, op: b as TraceEvent['op'], reason: b })
-    return { ...e, state: 'blocked', ...waits.get(goId) }
-  })
-  const goroutines = Array.from({ length: n }, (_, i) => goroutine(i + 1, { label: i ? 'w' : 'main', nth: i }))
-  return { startTime: 0, endTime: (script.length + 1) * 10, goroutines, edges: [], events, objects, runs: [] }
-}
 
 describe('makeMetro', () => {
   it('has the processors, the queue for them, and a place for everything someone waits for', () => {

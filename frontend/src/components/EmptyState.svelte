@@ -1,10 +1,9 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte'
   import { prefs } from '../stores/prefs'
-  import { withColorWords } from '../lib/i18n'
   import logo from '../assets/images/logo.svg'
 
-  const { dict, palette, cb } = prefs
+  const { dict, palette } = prefs
   const dispatch = createEventDispatcher<{ sample: void; open: void }>()
 
   // Disables both CTAs while App is already loading a trace.
@@ -19,12 +18,14 @@
   // Static preview of the metro map: two workers pile up at a lock while the third has it.
   const LINES = ['M50 74H78C82 74 82 32 86 32H214', 'M50 85H96C100 85 100 21 104 21H168C172 21 172 53 176 53H188C192 53 192 74 196 74H214', 'M50 53H104C108 53 108 85 112 85H214']
 
-  // Static preview-lane segments (percent widths), copied from the mockup.
-  const LANES: { label: string; segs: { w: number; s: 'running' | 'runnable' | 'blocked' }[] }[] = [
-    { label: 'main', segs: [{ w: 12, s: 'running' }, { w: 55, s: 'blocked' }, { w: 33, s: 'running' }] },
-    { label: 'producer', segs: [{ w: 10, s: 'runnable' }, { w: 42, s: 'running' }, { w: 18, s: 'blocked' }, { w: 30, s: 'running' }] },
-    { label: 'worker-1', segs: [{ w: 18, s: 'runnable' }, { w: 26, s: 'blocked' }, { w: 56, s: 'running' }] },
+  // Static preview of the critical path: what is on it, by row, and the wake-ups in between.
+  const PATH: { y: number; spans: [from: number, to: number, state: 'running' | 'runnable' | 'blocked', onPath?: boolean][] }[] = [
+    { y: 16, spans: [[50, 74, 'running', true], [74, 176, 'blocked'], [176, 212, 'running', true]] },
+    { y: 41, spans: [[62, 74, 'blocked'], [74, 82, 'runnable', true], [82, 118, 'running', true], [118, 150, 'blocked']] },
+    { y: 66, spans: [[62, 118, 'blocked'], [118, 126, 'runnable', true], [126, 176, 'running', true]] },
+    { y: 88, spans: [[62, 80, 'runnable'], [80, 104, 'running'], [104, 176, 'blocked']] },
   ]
+  const HANDED = ['M74 16V34M71 29l3 6 3-6', 'M118 41V59M115 54l3 6 3-6', 'M176 66V24M173 29l3-6 3 6']
 
   // Static preview of the code panel.
   const CODE: { no: number; text: string; lit?: 'by' | 'at'; who?: string }[] = [
@@ -77,20 +78,18 @@
         <div class="card-desc">{$dict.card2Desc}</div>
       </div>
       <div class="card">
-        <div class="mini-tl">
-          {#each LANES as lane}
-            <div class="mini-lane">
-              <span class="mini-label">{lane.label}</span>
-              <div class="mini-bar">
-                {#each lane.segs as seg}
-                  <div style="width:{seg.w}%;background:{$palette.state[seg.s]}"></div>
-                {/each}
-              </div>
-            </div>
+        <svg viewBox="0 0 220 96" class="mini-map" aria-hidden="true">
+          {#each PATH as row, i}
+            <text x="4" y={row.y + 3}>{i ? `worker ${i}` : 'main'}</text>
+            {#each row.spans as [from, to, state, onPath]}
+              {@const high = state !== 'blocked' ? 9 : 1.6}
+              <rect x={from} y={row.y - high / 2} width={to - from} height={high} style="fill:{$palette.state[state]};opacity:{onPath ? 1 : 0.35}" />
+            {/each}
           {/each}
-        </div>
+          {#each HANDED as d}<path {d} style="stroke:{$palette.category.channel};stroke-width:2" />{/each}
+        </svg>
         <div class="card-title">{$dict.card3Title}</div>
-        <div class="card-desc">{withColorWords($dict.card3Desc, $dict, $cb)}</div>
+        <div class="card-desc">{$dict.card3Desc}</div>
       </div>
       <div class="card">
         <div class="mini-code" aria-hidden="true">
@@ -123,10 +122,6 @@
   .desc { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.55; text-wrap: pretty; }
   .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
   .card { min-width: 0; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
-  .mini-tl { height: 96px; display: flex; flex-direction: column; justify-content: center; gap: 9px; }
-  .mini-lane { display: flex; align-items: center; gap: 6px; }
-  .mini-label { flex: none; width: 52px; font-size: 10px; color: var(--muted); }
-  .mini-bar { flex: 1; display: flex; height: 10px; border-radius: 2px; overflow: hidden; }
   .mini-seq { width: 100%; height: 96px; display: block; }
   .mini-seq text { font: 600 9px system-ui, sans-serif; text-anchor: middle; fill: var(--text); }
   .mini-map { width: 100%; height: 96px; display: block; }

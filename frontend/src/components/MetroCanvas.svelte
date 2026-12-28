@@ -15,6 +15,7 @@
   import { focusOn, touches } from '../lib/sequence'
   import { timeAt } from '../lib/steps'
   import { markTooltip, spanTooltip } from '../lib/tooltip'
+  import { stepper } from '../lib/wheel'
   import { penOf, sized } from './pen'
 
   const { view, summary, track, sequence, metro, position, step, playing, selected } = traceStore
@@ -306,17 +307,13 @@
 
   // Scrolling goes from step to step. A picture that is higher than the window scrolls down
   // and up as usual, and then only sideways goes along the steps.
-  let scrolled = 0
+  const stepsOf = stepper()
   function onWheel(e: WheelEvent) {
     if (!layout || e.ctrlKey) return
     const sideways = Math.abs(e.deltaX) >= Math.abs(e.deltaY)
     if (!sideways && layout.height > height) return
     e.preventDefault()
-    const delta = sideways ? e.deltaX : e.deltaY
-    const size = Math.max(16, layout.step)
-    scrolled += e.deltaMode === 1 ? delta * size : delta
-    const steps = Math.trunc(scrolled / size)
-    scrolled -= steps * size
+    const steps = stepsOf(e, sideways ? e.deltaX : e.deltaY, Math.max(16, layout.step))
     if (steps) traceStore.nudge(steps)
   }
 

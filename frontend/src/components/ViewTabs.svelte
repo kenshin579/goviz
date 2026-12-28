@@ -43,7 +43,7 @@
 
 <style>
   .tabs { display: flex; align-items: stretch; flex: none; border-bottom: 1px solid var(--border); background: var(--panel2); }
-  button { flex: 0 1 170px; min-width: 0; text-align: left; font: inherit; background: transparent; border: 0; border-right: 1px solid var(--border); padding: 7px 13px 6px; cursor: pointer; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+  button { flex: 1 1 auto; max-width: 170px; min-width: 0; text-align: left; font: inherit; background: transparent; border: 0; border-right: 1px solid var(--border); padding: 7px 13px 6px; cursor: pointer; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
   b, span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   b { font-size: 13.5px; font-weight: 600; color: var(--text); }
   button:hover:enabled { background: var(--panel); }
@@ -54,8 +54,13 @@
   label { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; padding: 0 12px; flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
   select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; height: 28px; padding: 0 6px; width: 128px; cursor: pointer; }
   p { margin: auto 12px auto auto; font-size: 12px; line-height: 1.4; color: var(--muted); text-align: right; }
-  /* The picture and the code are above each other then, and need the height. */
-  @media (max-width: 900px) {
+  @media (max-width: 1150px) {
+    button { padding-left: 9px; padding-right: 9px; }
+    label { gap: 5px; padding: 0 8px; }
+    select { width: 104px; }
+  }
+  /* There is no room for them, and below 900px the picture and the code need the height. */
+  @media (max-width: 1000px) {
     span { display: none; }
   }
 </style>

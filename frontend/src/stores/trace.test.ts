@@ -252,6 +252,30 @@ describe('the metro map', () => {
   })
 })
 
+describe('the critical path', () => {
+  it('is there whenever the sequence is, and stays the same with goroutines of the runtime', () => {
+    const s = createTraceStore()
+    expect(get(s.critical)).toBeNull()
+    s.load(opened())
+    expect(get(s.critical)).toMatchObject({ total: 80, onPath: 2 })
+    const woken = twoRuns() // by 4, which is of the runtime
+    woken.events!.push({ time: 188, kind: 'block', goId: 3, state: 'blocked' }, { time: 194, kind: 'wake', goId: 3, state: 'runnable', by: 4 }, { time: 195, kind: 'run', goId: 3, state: 'running' })
+    s.load(opened(woken))
+    s.setRun(1)
+    const alone = get(s.critical)!
+    expect(alone).toMatchObject({ onPath: 1, shares: [{ why: 'running' }, { why: 'runnable' }, { why: 'outside', ns: 6 }] })
+    expect(alone.rows).toHaveLength(1)
+    s.setShowSystem(true)
+    expect(get(s.critical)!.rows).toHaveLength(2)
+    expect(get(s.critical)).toMatchObject({ onPath: 1, total: alone.total, shares: alone.shares })
+    const crowd = handoff()
+    crowd.goroutines.push(...Array.from({ length: MAX_LANES }, (_, i) => goroutine(10 + i)))
+    crowd.runs![0].goroutines = crowd.goroutines.map((g) => g.id)
+    s.load(opened(crowd))
+    expect(get(s.critical)).toBeNull()
+  })
+})
+
 describe('the sequence', () => {
   it('is there with every trace that is not too crowded', () => {
     const s = createTraceStore()

@@ -32,7 +32,7 @@
     {/if}
     {#each STATE_KEYS as s}
       <span class="item">
-        {#if view === 'sequence' && s === 'blocked'}<span class="dots" style="border-color:{$palette.state[s]}"></span>{:else}<span class="swatch" style="background:{$palette.state[s]}"></span>{/if}{$dict.states[s]}
+        {#if view !== 'timeline' && s === 'blocked'}<span class={view === 'sequence' ? 'dots' : 'line'} style="border-color:{$palette.state[s]}"></span>{:else}<span class="swatch" style="background:{$palette.state[s]}"></span>{/if}{$dict.states[s]}
       </span>
     {/each}
     {#if view === 'timeline'}
@@ -51,6 +51,9 @@
       </span>
     {/each}
   {/if}
+  {#if view === 'critical'}
+    <span class="item"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4.5" fill={$palette.ring} /></svg>{$dict.walkFrom}</span>
+  {/if}
   {#if view === 'sequence'}
     <span class="item"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill={$palette.muted} /></svg>{$dict.wokenUp}</span>
     <span class="item"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.8" fill="none" stroke={$palette.muted} stroke-width="1.4" /></svg>{$dict.startsToWait}</span>
@@ -59,7 +62,7 @@
     {#if $sequence?.stuck.length}
       <span class="item"><svg width="10" height="10" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8" stroke={$palette.state.blocked} stroke-width="2" /></svg>{$dict.neverWoke}</span>
     {/if}
-    <span class="hint">{view === 'metro' ? $dict.metroHow : $dict.seqHow}</span>
+    <span class="hint">{view === 'metro' ? $dict.metroHow : view === 'critical' ? $dict.criticalHow : $dict.seqHow}</span>
   {/if}
   {#if $guide === 'inline' && view === 'timeline'}
     <span class="hint">{$dict.legFocusHint}</span>
@@ -72,6 +75,7 @@
   .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
   .edge { width: 16px; height: 0; border-top: 2px solid; display: inline-block; }
   .dots { width: 14px; height: 0; border-top: 2px dotted; }
+  .line { width: 14px; height: 0; border-top: 3px solid; }
   .group { font-size: 10px; letter-spacing: 0.6px; color: var(--faint); font-weight: 600; }
   .gap { margin-left: 8px; }
   .hint { margin-left: auto; color: var(--faint); }
