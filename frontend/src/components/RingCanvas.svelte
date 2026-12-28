@@ -11,16 +11,18 @@
   import { prefs } from '../stores/prefs'
   import { axisOf, type Axis } from '../lib/axis'
   import { lasts } from '../lib/critical'
-  import { cutText, labelsOf, type IntervalState } from '../lib/format'
+  import { countsAt, riverOf } from '../lib/crowd'
+  import { cutText, labelParts, labelsOf, times, type IntervalState } from '../lib/format'
+  import { laneName } from '../lib/lanes'
   import {
-    apart, arrowsOf, arrowUnder, dragged, drifted, pillarsOf, pillarUnder, piecesOf, sceneOf, strengthOf, tallOf, thinned,
+    apart, arrowsOf, arrowUnder, dragged, drifted, endsOf, pillarsOf, pillarUnder, piecesOf, sceneOf, strengthOf, tallOf, thinned,
     type Arrow, type Camera, type Pillar, type Scene,
   } from '../lib/ring'
-  import { focusOn, linkName, spanAt, touches, type Focus, type Sequence } from '../lib/sequence'
-  import { markTooltip, spanTooltip } from '../lib/tooltip'
+  import { focusOn, linkName, membersAt, spanAt, touches, type Focus, type Sequence } from '../lib/sequence'
+  import { crowdTooltip, markTooltip, spanTooltip } from '../lib/tooltip'
   import type { EdgeCategory } from '../lib/types'
   import { stepper } from '../lib/wheel'
-  import { penOf, sized } from './pen'
+  import { penOf, RIVER, riverOn, sized, writeCounts } from './pen'
 
   const { view, summary, track, sequence, step, playing, selected } = traceStore
   const { dict, palette, pace } = prefs
@@ -32,6 +34,7 @@
   const LATER = 0.2 // alpha of what has not happened yet
   const LATELY = 40 // steps
   const LEFT = 48 // pixels, for the words that say which way time runs
+  const WIDE = 24 // pixels, half of how wide the picture of a crowd gets
   const DRAG = 4 // pixels. A click may move less than that
 
   let box: HTMLDivElement
@@ -53,6 +56,7 @@
   $: pillars = $sequence ? pillarsOf($sequence, share) : []
   $: tall = tallOf({ width, height })
   $: shapes = $sequence ? shapesOf($sequence, pillars, share, tall) : []
+  $: rivers = $sequence ? riversOf($sequence, pillars, tall) : new Map<number, Path2D[]>()
   $: arrows = $sequence ? thinned(arrowsOf($sequence, pillars, share), tall) : []
   $: groups = groupsOf(arrows, focus)
   // Of what happened just now no arrow is left out.
@@ -60,10 +64,16 @@
   $: lately = $sequence ? arrowsOf($sequence, pillars, share, Math.max(0, first), $step + 1) : []
   $: turning = $playing && !calm
   $: turn(turning)
-  $: if ($playing || $step >= 0) forget() // before it draws, or the pillar would stay lit
-  $: void [width, height, shapes, groups, lately, $line, $step, hovered, $dict, $palette], turning || draw()
+  $: void [$playing, $step, $sequence], forget() // before it draws, or the pillar would stay lit
+  $: void [width, height, shapes, rivers, groups, lately, $line, $step, hovered, $dict, $palette], turning || draw()
 
   const nameOf = (goId: number) => labels.get(goId) ?? `g${goId}`
+  const numberOf = (goId: number) => labelParts($summary!.goroutines.find((g) => g.id === goId)!)[1] || nameOf(goId)
+  // partsOf is the name of a lane and what tells it from others.
+  function partsOf(lane: number): [name: string, number: string] {
+    const { number } = $sequence!.list[lane]
+    return [laneName($sequence!.list[lane], $dict), number && ` ${number}`]
+  }
   function forget() {
     tip = null
     hovered = -1
@@ -78,6 +88,18 @@
         const shape = new Path2D()
         for (const [from, to] of piecesOf(seq, lane, state, at, high)) shape.rect(-0.5, from, 1, to - from)
         return shape
+      }),
+    )
+  }
+
+  // And so is what shows how many of those that share a pillar wait, by lane.
+  function riversOf(seq: Sequence, all: Pillar[], high: number): Map<number, Path2D[]> {
+    const n = Math.ceil(high)
+    return new Map(
+      all.flatMap(({ lane }) => {
+        const crowd = seq.crowds.get(lane)
+        const shares = crowd ? riverOf(crowd, axis, 0, count, n) : []
+        return crowd ? [[lane, RIVER.map(({ part }) => riverOn(shares, part, 0, 0, WIDE))]] : []
       }),
     )
   }
@@ -127,13 +149,13 @@
     const now = $line / count
     const dotOf = (i: number) => (4 + 5 * S.near(i)) * Math.min(1, Math.max(0.6, tall / 180))
     const bright = (lane: number) => (!focus || focus.bright.has(lane) ? 1 : P.ghost)
-    ctx.textAlign = 'center'
     const wideOf = (text: string, font: string) => {
       ctx.font = font
       return ctx.measureText(text).width + 8
     }
     const write = (text: string, x: number, y: number, font: string, color: string, alpha = 1) => {
       const wide = wideOf(text, font)
+      ctx.textAlign = 'center'
       ctx.globalAlpha = 0.85 * alpha
       ctx.fillStyle = P.canvasBg
       ctx.fillRect(x - wide / 2, y - 9, wide, 18)
@@ -159,12 +181,21 @@
       const cut = S.at(i, now)[1]
       ctx.save()
       ctx.beginPath()
-      if (later) ctx.rect(x - 10, cut, 20, height)
-      else ctx.rect(x - 10, 0, 20, cut)
+      if (later) ctx.rect(x - WIDE * 1.2, cut, WIDE * 2.4, height)
+      else ctx.rect(x - WIDE * 1.2, 0, WIDE * 2.4, cut)
       ctx.clip()
       ctx.translate(x, top)
-      ctx.globalAlpha = (later ? LATER : 0.55 + 0.45 * near) * bright(pillars[i].lane)
+      const alpha = (later ? LATER : 0.55 + 0.45 * near) * bright(pillars[i].lane)
       const stretch = S.tall / tall
+      rivers.get(pillars[i].lane)?.forEach((shape, j) => {
+        ctx.save()
+        ctx.scale(0.65 + 0.5 * near, stretch)
+        ctx.globalAlpha = alpha * RIVER[j].alpha
+        ctx.fillStyle = P.state[RIVER[j].state]
+        ctx.fill(shape)
+        ctx.restore()
+      })
+      ctx.globalAlpha = alpha
       STATES.forEach(({ state, wide }, j) => {
         const w = wide * (0.65 + 0.5 * near) * (hovered === i ? 1.5 : 1)
         ctx.scale(w, stretch)
@@ -175,8 +206,7 @@
       ctx.restore()
     }
     const arrow = (lines: Path2D, heads: Path2D, a: { from: number; to: number; height: number }, wide: number, gap = 2) => {
-      const [ax, ay] = S.at(a.from, a.height)
-      const [bx, by] = S.at(a.to, a.height)
+      const [[ax, ay], [bx, by]] = endsOf(a, S)
       const long = Math.hypot(bx - ax, by - ay) || 1
       const [ux, uy] = [(bx - ax) / long, (by - ay) / long]
       const head = Math.min(6 + wide, long / 2)
@@ -204,7 +234,7 @@
       for (const { color, bright, arrows } of of) {
         const [lines, heads] = [new Path2D(), new Path2D()]
         for (const a of arrows) if (some(a.mark.step) && a.mark !== mark) arrow(lines, heads, a, 1.4)
-        paint(lines, heads, color === 'start' ? P.muted : P.category[color], 1.4, alpha * (bright ? 1 : P.ghost), color === 'start')
+        paint(lines, heads, color === 'start' ? P.muted : P.category[color], 1.4, alpha * (bright ? 1 : P.ghost), color === 'start' && strength === 1) // many dashes in a row look like stripes
       }
     }
 
@@ -231,32 +261,46 @@
     const place = (lane: number | undefined) => pillars.findIndex((p) => p.lane === lane)
     const own = place(seq.goroutine.get(t.steps[$step].event?.goId ?? 0))
     const [from, to] = [place(mark?.from), place(mark?.to)]
-    const word = mark ? linkName(seq, mark, $dict.collector) : ''
+    const word = mark ? linkName(seq, mark, $dict) : ''
     const wide = wideOf(word, WORD)
     let spots: { x: number; y: number }[] = [] // where the word can be, the best one first
     const lit = mark && (!focus || touches(focus, mark)) ? 1 : P.ghost
-    if (mark && mark.kind !== 'wait' && from >= 0 && to >= 0 && from !== to) {
+    if (mark && mark.kind !== 'wait' && from >= 0 && to >= 0) {
       const [lines, heads] = [new Path2D(), new Path2D()]
       const a = { from, to, height: share($step) }
       arrow(lines, heads, a, 4, dotOf(to))
       paint(lines, heads, mark.kind === 'start' ? P.ring : P.category[mark.category], mark.kind === 'start' ? 2.4 : 4, lit, mark.kind === 'start')
-      const [start, end] = [S.at(from, a.height), S.at(to, a.height)]
+      const [start, end] = endsOf(a, S)
       spots = [-16, 16].map((beside) => ({ x: (start[0] + end[0]) / 2, y: (start[1] + end[1]) / 2 + beside }))
     }
-    for (const lane of seq.stuck) {
+    for (const [lane, many] of seq.stuck) {
       const i = place(lane)
       const [x, y] = S.at(i, pillars[i].to)
-      cross(P.state.blocked, bright(lane) * ($step < count - 1 ? 0.4 : 1), x, y + 8)
+      const alpha = bright(lane) * ($step < count - 1 ? 0.4 : 1)
+      cross(P.state.blocked, alpha, x, y + 8)
+      if (seq.crowds.has(lane) && $line < count) write(times(many), x + 26, y + 8, SMALL, P.text, alpha)
     }
 
     // Where everyone is now.
     for (const i of order) {
       const { lane } = pillars[i]
       const [x, y] = S.at(i, now)
-      const span = spanAt(seq, lane, axis, $line)
+      const span = spanAt(seq.spans.get(lane), axis, $line, count)
       const r = dotOf(i)
+      if (span && $line >= count && seq.stuck.has(lane)) continue // there is a cross
       if (span) dot(x, y, i === own ? r + 1.5 : r, bright(lane), P.state[span.state], i === own ? P.ring : P.canvasBg, 2)
       else if (i === own) dot(x, y, r, bright(lane), P.canvasBg, P.muted, 2) // it just ended
+    }
+    for (const i of order) {
+      const crowd = seq.crowds.get(pillars[i].lane)
+      const [x, y] = S.at(i, now)
+      if (crowd) writeCounts(ctx, P, countsAt(crowd, $line, axis, count), x, y + dotOf(i) + 11, bright(pillars[i].lane), LEFT, width)
+    }
+    for (const { lane, ids } of membersAt(seq, t.steps[$step].event)) {
+      const i = place(lane)
+      const [x, y] = S.at(i, now)
+      const text = ids.map(numberOf).join(' → ')
+      write(text, x - dotOf(i) - 6 - wideOf(text, SMALL) / 2, y, SMALL, P.ring, bright(lane))
     }
     if (mark?.kind === 'wait' && own >= 0) {
       const [x, y] = S.at(own, now)
@@ -271,9 +315,7 @@
       .reverse()
       .sort((a, b) => Number(matter.includes(b)) - Number(matter.includes(a)))
       .map((i) => {
-        const { goId = 0, name, number } = seq.list[pillars[i].lane]
-        const fits = (s: string) => wideOf(s, fontOf(i)) <= Math.max(90, width * 0.2)
-        const text = fits(nameOf(goId)) ? nameOf(goId) : cutText(name, number && ` ${number}`, fits)
+        const text = cutText(...partsOf(pillars[i].lane), (s) => wideOf(s, fontOf(i)) <= Math.max(90, width * 0.2))
         const [x, y] = S.at(i, pillars[i].from)
         const wide = wideOf(text, fontOf(i))
         return { place: i, text, x: Math.min(width - wide / 2, Math.max(LEFT + wide / 2, x)), y: y - 20, wide }
@@ -363,9 +405,11 @@
     }
     if (place < 0) return ''
     const { lane } = pillars[place]
-    const label = nameOf($sequence!.list[lane].goId ?? 0)
+    const label = partsOf(lane).join('')
     const at = (y - scene!.at(place, 0)[1]) / scene!.tall
-    const span = name ? null : spanAt($sequence!, lane, axis, at * count)
+    const crowd = $sequence!.crowds.get(lane)
+    if (crowd && !name) return crowdTooltip(label, countsAt(crowd, at * count, axis), $dict)
+    const span = name ? null : spanAt($sequence!.spans.get(lane), axis, at * count)
     return span ? spanTooltip(label, span, objectOf(span.event?.object), lasts($track!, span), $dict) : label
   }
 

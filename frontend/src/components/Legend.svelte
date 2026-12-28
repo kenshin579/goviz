@@ -3,7 +3,7 @@
   import { traceStore } from '../stores/trace'
   import { paintOf } from '../lib/lineColor'
   import type { ViewKind } from '../lib/prefs'
-  import type { IntervalState } from '../lib/format'
+  import { times, type IntervalState } from '../lib/format'
   import type { EdgeCategory } from '../lib/types'
 
   export let view: ViewKind
@@ -22,7 +22,7 @@
     {#each $metro?.colors.legend ?? [] as l}
       <span class="item">
         <svg width="16" height="10" aria-hidden="true"><path d="M1.5 5h13" stroke={paintOf(l.color, $palette)} stroke-width="3" stroke-linecap="round" /></svg>
-        {l.name || $dict.others}{l.count > 1 ? ` ×${l.count}` : ''}
+        {l.name || $dict.others}{l.count > 1 ? ` ${times(l.count)}` : ''}
       </span>
     {/each}
     <span class="item"><svg width="10" height="14" aria-hidden="true"><path d="M5 13V5" stroke={$palette.ring} /><circle cx="5" cy="4" r="3" fill={$palette.ring} /></svg>{$dict.wokenUp} ({$dict.inferred})</span>
@@ -58,8 +58,11 @@
     <span class="item"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill={$palette.muted} /></svg>{$dict.wokenUp}</span>
     <span class="item"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.8" fill="none" stroke={$palette.muted} stroke-width="1.4" /></svg>{$dict.startsToWait}</span>
   {/if}
+  {#if (view === 'sequence' || view === 'ring') && $sequence?.crowds.size}
+    <span class="item"><svg width="16" height="14" aria-hidden="true"><path d="M8 0C8 4 0 4 0 7s8 3 8 7c0-4 8-4 8-7S8 4 8 0" fill={$palette.state.blocked} opacity="0.4" /></svg>{$dict.howMany}</span>
+  {/if}
   {#if view !== 'timeline'}
-    {#if $sequence?.stuck.length}
+    {#if $sequence?.stuck.size}
       <span class="item"><svg width="10" height="10" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8" stroke={$palette.state.blocked} stroke-width="2" /></svg>{$dict.neverWoke}</span>
     {/if}
     <span class="hint">{{ sequence: $dict.seqHow, metro: $dict.metroHow, critical: $dict.criticalHow, ring: $dict.ringHow }[view]}</span>

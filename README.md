@@ -16,6 +16,7 @@ The inspiration, [divan/gotrace](https://github.com/divan/gotrace), made gorouti
 - **Metro map** — every goroutine is a line, and time runs to the right. A line moves between bands: the CPU, the queue for it, and every channel or lock somebody waits for. Where lines pile up, goroutines queue; the number beside the name of a band says how many are there now. Click a line or the name of a band to focus on it.
 - **Critical path** — why it took this long. From the end it walks back, always to the goroutine that woke the next one, and the solid path that comes out is what the time went by with. The line above the picture adds it up: running, waiting for a core, asleep, waiting for the network. What was not on the path is faint. Click an arrow to go to that event.
 - **3D** — the shape of the whole program. Every goroutine is a pillar, the pillars stand in a circle, and time runs down. A disc shows where now is: what is above it has happened, what is below it is still to come. An arrow across the circle shows which way a value or a signal went. Drag to turn the picture; it also turns slowly by itself while it plays. Click a pillar to focus on it, or an arrow to go to that event.
+- **Thousands of goroutines** — goroutines that run the same function share a lane once there are more than 24 of them (`s.handle ×1,500`). It shows how many of them run, wait for a core or are blocked, and grows wider the more of them wait. The numbers next to it say which one an event is about; click a number to follow that one in a lane of its own. A button above the picture opens the group, if there is room. The metro map needs no groups: it draws every single line.
 - **Timeline** — one lane per goroutine; colored segments for running / runnable / blocked state; hover an interval to see its block reason and what it waited for, by the name your code gives it (e.g. `chan receive · channel jobs`).
 - **Live graph** — goroutines as nodes colored by their state *at the current playhead*, connected by inferred causal edges; edges light up when they fire near the playhead. Hover an edge to see which channels or locks it goes through.
 - **Source code** — the lines of the current event light up: the one that woke somebody in green, the one that was waiting in blue. Names at the right of a line are the goroutines that wait there now. Click a line to go to its next event. Functions in which nothing happened are folded.
@@ -51,7 +52,11 @@ The fourth tab shows the same moment in **3D**: `produce` has just handed a valu
 
 ![The same moment as a timeline and a graph](docs/images/hybrid-view.png)
 
-The fifth tab shows it as a **timeline**, with one lane per goroutine, grouped by what the goroutines are called (`work ×3`) and annotated with user tasks and regions. Below it is the **live graph**: each goroutine is a node colored by its state *at the playhead*, and an edge lights up (blue = channel, orange = mutex) when one goroutine unblocks another. It is also the view for runs with more than about a hundred goroutines, which are too many for the other four.
+The fifth tab shows it as a **timeline**, with one lane per goroutine, grouped by what the goroutines are called (`work ×3`) and annotated with user tasks and regions. Below it is the **live graph**: each goroutine is a node colored by its state *at the playhead*, and an edge lights up (blue = channel, orange = mutex) when one goroutine unblocks another.
+
+![A server with 3,001 goroutines: 1,500 of them share a lane](docs/images/many.png)
+
+A server that handles 1,500 requests, each with a goroutine for its query, has **3,001 goroutines** and still fits on one screen. All `s.handle` share one lane, and so do all `query` and the 1,500 channels `reply`. Below the blue line it says what they do now: one `s.handle` waits for a core and 79 are blocked, most of them because only eight at a time get a slot. The arrow is still about two of them, `query 738` and `s.handle 741`.
 
 ## Honest limitations
 
@@ -60,6 +65,8 @@ The Go execution trace records *that* one goroutine unblocked another and *why i
 The critical path follows those wake-ups. It says what the end waited for in this one run: make something on it faster, and another path may turn out to be the longest. Work that is not on it can still take a core from what is.
 
 The place of a pillar in the 3D view means nothing, only its height does. In a trace with thousands of wake-ups, only some of the older and later arrows are drawn. Of the last 40 events, none is left out.
+
+Apart from the metro map, a picture has about 120 lanes at most. When there are more kinds of goroutines than that, those in which the least happens share a lane called “others”. Of channels and locks, the 40 that the most events are about get a lane. A lane that several goroutines share looks like the busiest of them: it is green while one of them runs, even if all others wait.
 
 Code and names need the source as it was when the program was built. For a trace from another machine, or from a program built with `-trimpath`, GoViz asks for the folder that has the source. Without it the trace still opens, with line numbers only. A file that has changed since then is marked, and its lines may be off.
 
@@ -122,4 +129,4 @@ See [CLAUDE.md](CLAUDE.md) for architecture details and contributor conventions.
 
 ## Status
 
-The sequence, the metro map, the critical path, the 3D view, the timeline with the graph, and the code panel work with any trace. Next is a better view of traces with hundreds of goroutines.
+The sequence, the metro map, the critical path, the 3D view, the timeline with the graph, and the code panel work with any trace, also with thousands of goroutines. Next are more examples to explore without a trace of your own.

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { axisOf, type Axis } from './axis'
 import { t } from './i18n'
+import { makeLanes } from './lanes'
 import { FIRST } from './lineColor'
 import {
   crowds, dimmed, heightAt, lastStop, layoutMetro, leftAt, legsOf, lineUnder, makeMetro, NAME_ROW, placesOf, placeText, placeTooltip, pullUnder, stopAt,
@@ -17,7 +18,7 @@ function build(sum: TraceSummary, view = sum) {
   return { track, seq, metro: makeMetro(sum, view, track, seq) }
 }
 const { track, seq, metro } = build(handoff()) // 9 steps
-const [SEND, MAIN] = [seq.goroutine.get(2)!, seq.goroutine.get(1)!]
+const [SEND, MAIN] = [2, 1]
 const byEvent: Axis = (p) => p
 const names = (m: Metro) => m.places.map((p) => (p.what === 'wait' ? `${p.object?.name ?? '?'} ${p.wait}`.trim() : p.what))
 const L = t('en')
@@ -31,7 +32,7 @@ describe('makeMetro', () => {
   })
 
   it('follows every goroutine from place to place', () => {
-    const way = (lane: number) => metro.stops.get(lane)!.map((s) => [names(metro)[s.place], s.from, s.to])
+    const way = (goId: number) => metro.stops.get(goId)!.map((s) => [names(metro)[s.place], s.from, s.to])
     expect(way(MAIN)).toEqual([['queue', 0, 1], ['cpu', 1, 3], ['ch receive', 3, 5], ['queue', 5, 7], ['cpu', 7, 8]])
     expect(way(SEND)).toEqual([['queue', 2, 4], ['cpu', 4, 6]])
   })
@@ -63,7 +64,7 @@ describe('makeMetro', () => {
     // 2 comes first, 3 below it, 4 takes the row 2 has left, and so 2 has to take another.
     expect(rows.filter((r) => r.length).sort()).toEqual([[0], [0, 2], [1]])
     for (let at = 0; at <= m.end; at++) {
-      const taken = [...m.stops.keys()].flatMap((lane) => stopAt(m, lane, at) ?? []).map((s) => `${s.place} ${s.row}`)
+      const taken = [...m.stops.keys()].flatMap((goId) => stopAt(m, goId, at) ?? []).map((s) => `${s.place} ${s.row}`)
       expect(new Set(taken).size).toBe(taken.length)
     }
   })
@@ -133,11 +134,26 @@ describe('makeMetro', () => {
   it('has gray lines for goroutines that are not of the run', () => {
     const sum = handoff()
     const view = { ...sum, goroutines: [...sum.goroutines, goroutine(9, { intervals: [{ start: 100, end: 200, state: 'blocked' }] })] }
-    const { metro: m, seq: s } = build(sum, view)
+    const { metro: m } = build(sum, view)
     expect(m.colors.of.has(9)).toBe(false)
     expect(m.colors.of.get(1)).toBe(FIRST)
-    expect(m.stops.get(s.goroutine.get(9)!)).toMatchObject([{ from: 0, to: 9 }])
+    expect(m.stops.get(9)).toMatchObject([{ from: 0, to: 9 }])
     expect(names(m)).toContain('?')
+  })
+})
+
+describe('with goroutines that share a lane', () => {
+  it('still has a line for each of them', () => {
+    const crowd = play(31, '1 run', ...Array.from({ length: 30 }, (_, i) => `${i + 2} create 1`), ...Array.from({ length: 30 }, (_, i) => [`${i + 2} run`, `${i + 2} block ch receive`]).flat())
+    const tr = makeTrack(crowd)
+    const s = makeSequence(crowd, tr, makeLanes(crowd, tr, new Set(['w'])))
+    expect(s.list).toHaveLength(3)
+    const m = makeMetro(crowd, crowd, tr, s)
+    expect(m.stops.size).toBe(31)
+    expect(m.places[names(m).indexOf('ch receive')].rows).toBe(30)
+    // An object is still the same place as its lane.
+    expect(m.places.map((p) => p.object?.key)).toContain('channel ch')
+    expect(lineUnder(m, layoutMetro(m, { width: 800, height: 400 }, 100, m.end), byEvent, 'event', 700, -50)).toBeNull()
   })
 })
 
@@ -148,7 +164,7 @@ describe('where they are', () => {
     expect(stopAt(metro, SEND, 4)).toMatchObject({ place: 1 })
     expect(stopAt(metro, SEND, 6)).toBeNull() // it has ended
     const stuck = build(play(1, '1 run', '1 block ch receive')).metro
-    expect(stopAt(stuck, 0, stuck.end)).toMatchObject({ state: 'blocked' })
+    expect(stopAt(stuck, 1, stuck.end)).toMatchObject({ state: 'blocked' })
     expect([lastStop(metro, MAIN), lastStop(metro, 99)]).toEqual([metro.stops.get(MAIN)![4], undefined])
   })
 
@@ -230,11 +246,34 @@ describe('layoutMetro', () => {
     expect(l.height).toBe(550)
     expect(l.band(1).height).toBe(18)
     expect(l.band(2).top + l.band(2).height).toBeLessThanOrEqual(550)
-    // And when even that does not fit it is higher than the window.
-    const more = { ...crowd, places: crowd.places.map((p) => ({ ...p, rows: p.rows * 5 })) }
-    const high = layoutMetro(more, { width: 800, height: 550 }, 100, 0)
+    // Hundreds and thousands of them get less than a pixel each.
+    const more = { ...crowd, places: crowd.places.map((p) => ({ ...p, rows: p.rows * 30 })) }
+    const low = layoutMetro(more, { width: 800, height: 550 }, 100, 0)
+    expect(low.height).toBe(550)
+    expect(low.row).toBeLessThan(0.2)
+    expect(low.y({ place: 2, row: 1799 })).toBeLessThan(low.band(2).top + low.band(2).height)
+    expect(low.band(0).height / low.band(2).height).toBeCloseTo(80 / 60, 1) // how high a place is says how many are there
+  })
+
+  it('is higher than the window when there are too many places', () => {
+    const places = Array.from({ length: 40 }, () => metro.places[2])
+    const high = layoutMetro({ ...metro, places: [...metro.places, ...places] }, { width: 800, height: 550 }, 100, 0)
     expect(high.height).toBeGreaterThan(550)
-    expect(high.band(2).top + high.band(2).height).toBeCloseTo(high.height - 6)
+    expect(high.band(42).top + high.band(42).height).toBeCloseTo(high.height - 6)
+  })
+
+  it('has rows that can be told apart also then, unless there are too many of those as well', () => {
+    const with40 = (rows: number) => {
+      const places = Array.from({ length: 40 }, () => metro.places[2])
+      const crowded = { ...metro.places[1], rows }
+      return layoutMetro({ ...metro, places: [crowded, ...places] }, { width: 800, height: 550 }, 100, 0)
+    }
+    expect(with40(3).row).toBeCloseTo(2.5)
+    expect(with40(80).row).toBeCloseTo(2.5)
+    expect(with40(80).band(0).height).toBeCloseTo(80.55 * 2.5)
+    const many = with40(2000)
+    expect(many.row).toBeLessThan(0.2)
+    expect(many.band(0).height).toBeCloseTo(18 + 550 * 0.4, 0)
   })
 
   it('takes a window without any room', () => {
@@ -250,7 +289,7 @@ describe('the lines', () => {
   it('get to another place within half a step', () => {
     const legs = legsOf(metro, layout, MAIN, byEvent, 'event')
     expect(legs).toHaveLength(5)
-    expect(legs[2]).toEqual({ start: layout.x(3), there: layout.x(3.5), end: layout.x(5), from: y(1), y: y(2) })
+    expect(legs[2]).toEqual({ start: layout.x(3), there: layout.x(3.5), end: layout.x(5), from: y(1), y: y(2), dense: false })
     expect(legs[0].from).toBe(legs[0].y)
     expect(legsOf(metro, layout, SEND, byEvent, 'event')[0].from).toBe(y(1)) // where main was
   })
@@ -267,6 +306,15 @@ describe('the lines', () => {
     expect(legs[2].start).toBeCloseTo(layout.x(1.8))
   })
 
+  it('are dense where there is no room between them, which depends on the place', () => {
+    const crowd = { ...metro, places: metro.places.map((p, i) => ({ ...p, rows: [1, 1, 900][i] })) }
+    const l = layoutMetro(crowd, { width: 800, height: 400 }, 100, 5)
+    expect(legsOf(crowd, l, MAIN, byEvent, 'event').map((leg) => leg.dense)).toEqual([false, false, true, false, false])
+    expect(l.pitch(2)).toBeLessThan(0.5)
+    expect(l.y({ place: 2, row: 1 }) - l.y({ place: 2, row: 0 })).toBeCloseTo(l.pitch(2))
+    expect(l.y({ place: 0, row: 0 })).toBeCloseTo(l.band(0).top + l.band(0).height / 2)
+  })
+
   it('are left out where they can not be seen', () => {
     const part = { ...layout, from: 3.2, to: 4.8 }
     expect(legsOf(metro, part, MAIN, byEvent, 'event')).toHaveLength(1)
@@ -275,7 +323,7 @@ describe('the lines', () => {
   })
 
   it('have the dot on them at any time', () => {
-    const at = (along: number, lane = MAIN) => heightAt(metro, layout, lane, along, byEvent, 'event')
+    const at = (along: number, goId = MAIN) => heightAt(metro, layout, goId, along, byEvent, 'event')
     expect(at(3)).toBe(y(1))
     expect(at(3.25)).toBeCloseTo((y(1) + y(2)) / 2)
     expect(at(3.125)).toBeCloseTo(y(1) + (y(2) - y(1)) * 0.15625) // a quarter of the way along the curve

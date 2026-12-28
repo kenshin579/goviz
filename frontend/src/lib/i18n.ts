@@ -47,7 +47,6 @@ export interface Dict {
   seek: string
   marks: Record<Mark, string>
   views: Record<ViewKind, [name: string, use: string]>
-  crowded: string
   focus: string
   everyone: string
   goroutines: string
@@ -65,6 +64,12 @@ export interface Dict {
   wokenUp: string
   startsToWait: string
   neverWoke: string
+  bundled: string // before the groups that can be opened and closed
+  openBundle: (n: number) => string
+  closeBundle: (n: number) => string
+  tooMany: string
+  takeOut: string
+  howMany: string
   seqHow: string
   cpu: string
   atOnce: (n: number) => string // under the name of a place
@@ -81,6 +86,7 @@ export interface Dict {
   noPath: string
   upTo: (name: string, why: string) => string
   onPath: string
+  passes: (n: number) => string // of a group
   offPath: (n: number) => string
   walkFrom: string
   criticalHow: string
@@ -190,7 +196,6 @@ const en: Dict = {
     sequence: ['Sequence', 'Who woke whom'], metro: ['Metro map', 'Where they queue'], critical: ['Critical path', 'Why it took this long'],
     ring: ['3D', 'The whole shape'], timeline: ['Timeline & graph', 'One row per goroutine'],
   },
-  crowded: 'There are too many goroutines here for the other pictures.',
   focus: 'Focus',
   everyone: 'Everything',
   goroutines: 'Goroutines',
@@ -211,6 +216,12 @@ const en: Dict = {
   wokenUp: 'woken up',
   startsToWait: 'starts to wait',
   neverWoke: 'never woke',
+  bundled: 'Grouped',
+  openBundle: (n) => `Show each of these ${n.toLocaleString('en-US')} on its own`,
+  closeBundle: (n) => `Show these ${n.toLocaleString('en-US')} as one`,
+  tooMany: 'There are too many to show each on its own. In the sequence, click a number to follow that one.',
+  takeOut: 'click to follow only this one',
+  howMany: 'how many of a group wait',
   seqHow: 'Time runs down. An arrow points the way a value or a signal went.',
   cpu: 'CPU',
   atOnce: (n) => (n === 1 ? 'one at a time' : `up to ${n} at once`),
@@ -230,6 +241,7 @@ const en: Dict = {
   noPath: 'Nothing ran here, so there is no path.',
   upTo: (name, why) => `Now it is up to ${name} · ${why}`,
   onPath: 'on the path',
+  passes: (n) => `${n.toLocaleString('en-US')} of them on the path`,
   offPath: (n) => `${n} not on the path`,
   walkFrom: 'end of the path',
   criticalHow: 'The solid path is what took the time. To be faster, it has to get shorter.',
@@ -369,7 +381,6 @@ const ko: Dict = {
     sequence: ['시퀀스', '누가 누구를 깨웠나'], metro: ['노선도', '어디에 줄이 서나'], critical: ['되짚기', '왜 이만큼 걸렸나'],
     ring: ['3D', '전체 모양'], timeline: ['타임라인·그래프', '고루틴마다 한 줄'],
   },
-  crowded: '고루틴이 너무 많아 다른 그림으로는 그리지 못합니다.',
   focus: '강조',
   everyone: '전체',
   goroutines: '고루틴',
@@ -390,6 +401,12 @@ const ko: Dict = {
   wokenUp: '깨어남',
   startsToWait: '기다리기 시작',
   neverWoke: '끝까지 못 깨어남',
+  bundled: '묶음',
+  openBundle: (n) => `${n.toLocaleString('en-US')}개를 하나씩 따로 보기`,
+  closeBundle: (n) => `${n.toLocaleString('en-US')}개를 하나로 묶기`,
+  tooMany: '너무 많아 하나씩 따로 볼 수 없습니다. 시퀀스에서 번호를 누르면 그 하나만 따라갑니다.',
+  takeOut: '누르면 이 하나만 따라갑니다',
+  howMany: '묶음에서 기다리는 수',
   seqHow: '아래로 갈수록 나중입니다. 화살표는 값이나 신호가 간 방향입니다.',
   cpu: 'CPU',
   atOnce: (n) => (n === 1 ? '한 번에 하나' : `한 번에 최대 ${n}개`),
@@ -409,6 +426,7 @@ const ko: Dict = {
   noPath: '실행된 고루틴이 없어 되짚을 길이 없습니다.',
   upTo: (name, why) => `지금 시간을 정하는 쪽: ${name} · ${why}`,
   onPath: '길 위',
+  passes: (n) => `그중 ${n.toLocaleString('en-US')}개가 길 위`,
   offPath: (n) => `길 밖 ${n}개`,
   walkFrom: '되짚기 시작한 곳',
   criticalHow: '진하게 이어진 길이 걸린 시간을 정했습니다. 빨라지려면 이 길이 짧아져야 합니다.',

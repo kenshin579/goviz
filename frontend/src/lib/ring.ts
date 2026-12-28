@@ -3,10 +3,11 @@ import { joined } from './critical'
 import type { IntervalState } from './format'
 import type { Mark, Sequence } from './sequence'
 
-// The 3D view. Every goroutine is a pillar, the pillars stand in a circle, and time runs down.
+// The 3D view. Every goroutine is a pillar, or several that share a lane of the sequence are.
+// The pillars stand in a circle, and time runs down.
 // Heights are from 0, the top, to 1, the bottom.
 
-// Pillar is a goroutine and the heights where it begins and ends.
+// Pillar is a lane of the sequence and the heights where it begins and ends.
 export interface Pillar {
   lane: number
   from: number
@@ -26,7 +27,8 @@ export function piecesOf(seq: Sequence, lane: number, state: IntervalState, heig
   return joined(spans.map((s) => [height(s.from) * tall, height(s.to) * tall]))
 }
 
-// Arrow goes from one pillar to another, by their place in the circle.
+// Arrow goes from one pillar to another, by their place in the circle. Within one it goes from
+// one of its goroutines to another.
 export interface Arrow {
   from: number
   to: number
@@ -34,13 +36,14 @@ export interface Arrow {
   mark: Mark
 }
 
-// arrowsOf is the wake-ups and starts between two pillars, from one step until before another.
+// arrowsOf is the wake-ups and starts between two goroutines, from one step until before another.
 export function arrowsOf(seq: Sequence, pillars: Pillar[], height: Axis, first = 0, end = seq.marks.length): Arrow[] {
   const places = new Map(pillars.map((p, i) => [p.lane, i]))
   return seq.marks.slice(first, end).flatMap((mark) => {
     if (mark?.from === undefined || mark.to === undefined) return []
     const [from, to] = [places.get(mark.from), places.get(mark.to)]
-    return from === undefined || to === undefined || from === to ? [] : [{ from, to, height: height(mark.step), mark }]
+    if (mark.from === mark.to && !seq.crowds.has(mark.to)) return []
+    return from === undefined || to === undefined ? [] : [{ from, to, height: height(mark.step), mark }]
   })
 }
 
@@ -150,6 +153,18 @@ export function sceneOf(pillars: number, room: Room, camera: Camera): Scene {
   }
 }
 
+const WITHIN = 26 // pixels
+
+// endsOf is where an arrow begins and ends. Within one pillar it comes from the inside of the
+// circle, where all arrows are.
+export function endsOf(a: { from: number; to: number; height: number }, scene: Scene): [[x: number, y: number], [x: number, y: number]] {
+  const end = scene.at(a.to, a.height)
+  if (a.from !== a.to) return [scene.at(a.from, a.height), end]
+  const [x, y] = scene.middle(a.height)
+  const share = WITHIN / Math.max(WITHIN, Math.hypot(x - end[0], y - end[1]))
+  return [[end[0] + (x - end[0]) * share, end[1] + (y - end[1]) * share], end]
+}
+
 const NEAR = 8 // pixels
 
 // pillarUnder is which pillar is at a point, or -1. Of several it is the one in front.
@@ -173,7 +188,7 @@ export function arrowUnder(arrows: Arrow[], scene: Scene, step: number, x: numbe
   let distance = Infinity
   for (const a of arrows) {
     const later = a.mark.step > step ? NEAR : 0
-    const d = away(scene.at(a.from, a.height), scene.at(a.to, a.height), x, y)
+    const d = away(...endsOf(a, scene), x, y)
     if (d <= NEAR && d + later < distance) [best, distance] = [a, d + later]
   }
   return best

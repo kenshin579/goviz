@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { intervalTooltip, markTooltip, nodeTooltip, edgeTooltip, spanTooltip } from './tooltip'
+import { crowdTooltip, intervalTooltip, markTooltip, nodeTooltip, edgeTooltip, spanTooltip } from './tooltip'
 import { t } from './i18n'
 const EN = t('en')
 const KO = t('ko')
@@ -32,6 +32,16 @@ describe('spanTooltip', () => {
     const blocked = { state: 'blocked', event: { ...event, kind: 'block', reason: 'sync' } } as const
     expect(spanTooltip('worker', blocked, { kind: 'mutex', name: 'mu' }, 2_000_000, KO)).toMatch(/^worker\n차단됨 · sync · 뮤텍스 mu · /)
     expect(spanTooltip('worker', { state: 'blocked' }, null, 1500, EN)).toBe('worker\nblocked · 1.5µs')
+  })
+})
+
+describe('crowdTooltip', () => {
+  it('says how many are in which state, the busiest first', () => {
+    expect(crowdTooltip('worker ×1,500', { blocked: 1200, runnable: 0, running: 4 }, EN)).toBe('worker ×1,500\nrunning 4 · blocked 1,200')
+  })
+
+  it('says when none is there', () => {
+    expect(crowdTooltip('w ×30', { blocked: 0, runnable: 0, running: 0 }, KO)).toBe(`w ×30\n${KO.notAlive}`)
   })
 })
 

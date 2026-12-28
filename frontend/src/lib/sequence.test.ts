@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { axisOf } from './axis'
 import { t } from './i18n'
-import { HEAD, ROW, focusOn, headerLines, labelOf, layoutOf, linkName, makeSequence, markAt, pathOf, revealAcross, spanAt, touches, type Mark } from './sequence'
+import { makeLanes, takeOut } from './lanes'
+import { HEAD, ROW, focusOn, headerLines, labelOf, layoutOf, linkName, makeSequence, markAt, membersAt, pathOf, revealAcross, spanAt, touches, type Mark } from './sequence'
 import { makeTrack, type Step } from './steps'
 import { goroutine, handoff, play } from './testTrace'
 import type { TraceEvent, TraceSummary } from './types'
@@ -71,17 +72,78 @@ describe('makeSequence', () => {
   })
 
   it('lists who never woke', () => {
-    expect(seq.stuck).toEqual([])
+    expect(seq.stuck.size).toBe(0)
     const sum = handoff()
     sum.events = sum.events!.filter((e) => e.time < 140)
     const s = makeSequence(sum, makeTrack(sum))
-    expect(s.stuck).toEqual([s.goroutine.get(1)])
+    expect([...s.stuck]).toEqual([[s.goroutine.get(1), 1]])
   })
 
   it('does not say that of goroutines of the runtime, which only wait for work', () => {
     const idle = goroutine(9, { intervals: [{ start: 100, end: 200, state: 'blocked' }] })
     const events: TraceEvent[] = [{ time: 100, kind: 'existing', goId: 9, state: 'blocked' }, ...trace.events!]
-    expect(makeSequence({ ...trace, goroutines: [...trace.goroutines, idle], events }, track).stuck).toEqual([])
+    expect(makeSequence({ ...trace, goroutines: [...trace.goroutines, idle], events }, track).stuck.size).toBe(0)
+  })
+})
+
+// main starts 2 and 3, which wait for each other and then for good. Both share a lane.
+const pair = play(
+  4, '1 run', '2 create 1', '3 create 1', '4 create 1', '2 run', '2 block ch receive', '3 run', '2 wake 3 send', '3 block ch receive', '2 run', '2 block ch receive', '4 run', '3 wake 4 send', '4 end', '3 run', '3 block ch receive', '1 end',
+)
+pair.goroutines[3].label = 'x'
+const pairTrack = makeTrack(pair)
+const shared = makeSequence(pair, pairTrack, makeLanes(pair, pairTrack, new Set(['w'])))
+const [BOTH, X] = [shared.goroutine.get(2)!, shared.goroutine.get(4)!]
+const stepOf = (kind: string, goId: number) => pairTrack.steps.findIndex((s) => s.event?.kind === kind && s.event.goId === goId)
+
+describe('goroutines that share a lane', () => {
+  it('are one lane that is as busy as the busiest', () => {
+    expect(shared.list[BOTH]).toMatchObject({ name: 'w', number: '×2', count: 2 })
+    expect(shared.goroutine.get(3)).toBe(BOTH)
+    expect([...shared.crowds.keys()]).toEqual([BOTH])
+    expect([...shared.of.keys()]).toEqual([1, 2, 3, 4])
+    const [first, last] = [shared.spans.get(BOTH)![0], shared.spans.get(BOTH)!.slice(-1)[0]]
+    expect([first.state, last.state]).toEqual(['runnable', 'blocked'])
+    // While 2 waits 3 runs, so the lane does.
+    expect(spanAt(shared.spans.get(BOTH), byEvent, stepOf('run', 3) + 0.5)?.state).toBe('running')
+    expect(spanAt(shared.of.get(2), byEvent, stepOf('run', 3) + 0.5)?.state).toBe('blocked')
+  })
+
+  it('have arrows that begin and end in it, through the object or not', () => {
+    const wake = shared.marks[stepOf('wake', 2)]!
+    expect(wake).toMatchObject({ from: BOTH, to: BOTH, woken: BOTH })
+    expect(pathOf(wake)).toEqual([BOTH, wake.via, BOTH])
+    expect(pathOf({ ...wake, via: undefined })).toEqual([BOTH])
+  })
+
+  it('are still counted when only one is left', () => {
+    const lanes = takeOut(makeLanes(pair, pairTrack, new Set(['w'])), pair.goroutines[1])
+    const s = makeSequence(pair, pairTrack, lanes)
+    expect(s.goroutine.get(2)).toBe(s.goroutine.get(3)! + 1)
+    expect([...s.crowds].map(([lane, c]) => [s.list[lane].number, c.most])).toEqual([['×1', 1]])
+    expect(s.spans.get(s.goroutine.get(3)!)).toEqual(s.of.get(3)!.map(({ from, to, state }) => ({ from, to, state })))
+  })
+
+  it('are counted when they never woke', () => {
+    expect([...shared.stuck]).toEqual([[BOTH, 2]])
+  })
+
+  it('are named where a step is about them, in the direction of the arrow', () => {
+    const at = (k: number) => membersAt(shared, pairTrack.steps[k]?.event)
+    expect(at(stepOf('wake', 2))).toEqual([{ lane: BOTH, ids: [3, 2] }])
+    expect(at(stepOf('wake', 3))).toEqual([{ lane: BOTH, ids: [3] }]) // 4 has its own lane
+    expect(at(stepOf('create', 2))).toEqual([{ lane: BOTH, ids: [2] }])
+    expect(at(stepOf('create', 4))).toEqual([])
+    expect(membersAt(shared, undefined)).toEqual([])
+    const back = { ...pairTrack.steps[stepOf('wake', 2)].event!, byOp: 'receive' as const }
+    expect(membersAt(shared, back)[0].ids).toEqual([2, 3])
+    expect(membersAt(seq, track.steps[5].event)).toEqual([])
+  })
+
+  it('are picked together', () => {
+    expect(focusOn(shared, '× w')).toMatchObject({ lane: BOTH, bright: new Set([BOTH]) })
+    expect(focusOn(shared, 'channel ch')!.bright).toEqual(new Set([shared.object.get(1), BOTH, X]))
+    expect(focusOn(shared, 'g2')).toBeNull()
   })
 })
 
@@ -141,10 +203,17 @@ describe('arrows', () => {
 
 describe('spanAt', () => {
   it('is what a goroutine did then', () => {
-    expect(spanAt(seq, MAIN, byEvent, 3.2)?.state).toBe('blocked')
-    expect(spanAt(seq, MAIN, byEvent, 5)?.state).toBe('runnable')
-    expect(spanAt(seq, SEND, byEvent, 1)).toBeNull()
-    expect(spanAt(seq, CH, byEvent, 3)).toBeNull()
+    expect(spanAt(seq.spans.get(MAIN), byEvent, 3.2)?.state).toBe('blocked')
+    expect(spanAt(seq.spans.get(MAIN), byEvent, 5)?.state).toBe('runnable')
+    expect(spanAt(seq.spans.get(SEND), byEvent, 1)).toBeNull()
+    expect(spanAt(seq.spans.get(CH), byEvent, 3)).toBeNull()
+  })
+
+  it('still has who was there until the end of the recording', () => {
+    const stays = [{ from: 0, to: 9, state: 'blocked' }] as const
+    expect(spanAt([...stays], byEvent, 9)).toBeNull()
+    expect(spanAt([...stays], byEvent, 9, 9)).toBe(stays[0])
+    expect(spanAt([...stays], byEvent, 9, 10)).toBeNull()
   })
 
   it('finds the same as going through all of them, also when several began at once', () => {
@@ -153,10 +222,10 @@ describe('spanAt', () => {
     const s = makeSequence(sum, t)
     for (const pace of ['event', 'time'] as const) {
       const axis = axisOf(t, pace)
-      for (const [lane, spans] of s.spans) {
+      for (const spans of s.spans.values()) {
         for (let row = -0.5; row < t.steps.length + 1; row += 0.25) {
           const all = spans.filter((span) => axis(span.from) <= row && row < axis(span.to))
-          expect(spanAt(s, lane, axis, row)).toBe(all[0] ?? null)
+          expect(spanAt(spans, axis, row)).toBe(all[0] ?? null)
         }
       }
     }
@@ -164,14 +233,15 @@ describe('spanAt', () => {
 })
 
 describe('linkName', () => {
+  const L = { collector: 'GC', others: 'others' }
   it('is what the goroutines have to do with each other', () => {
-    expect([2, 3, 5].map((k) => linkName(seq, seq.marks[k]!, 'GC'))).toEqual(['go', 'ch', 'ch'])
-    expect(linkName(seq, { ...seq.marks[5]!, via: undefined }, 'GC')).toBe('')
+    expect([2, 3, 5].map((k) => linkName(seq, seq.marks[k]!, L))).toEqual(['go', 'ch', 'ch'])
+    expect(linkName(seq, { ...seq.marks[5]!, via: undefined }, L)).toBe('')
   })
 
   it('has the number of a channel, and the word for the garbage collector', () => {
     const list = [{ key: 'a', kind: 'channel', name: 'ch', number: '#2' }, { key: 'b', kind: 'library', name: 'garbage collector', number: '' }] as const
-    const of = (via: number) => linkName({ ...seq, list: [...list] }, { step: 1, kind: 'wait', from: 0, via, category: 'other' }, 'GC')
+    const of = (via: number) => linkName({ ...seq, list: [...list] }, { step: 1, kind: 'wait', from: 0, via, category: 'other' }, L)
     expect([of(0), of(1)]).toEqual(['ch #2', 'GC'])
   })
 })
@@ -286,6 +356,6 @@ describe('with a trace of nothing', () => {
   it('has a sequence all the same', () => {
     const none: TraceSummary = { startTime: 0, endTime: 1, goroutines: [], edges: [] }
     const s = makeSequence(none, makeTrack(none))
-    expect([s.list, s.marks, s.stuck]).toEqual([[], [null], []])
+    expect([s.list, s.marks, s.stuck.size]).toEqual([[], [null], 0])
   })
 })

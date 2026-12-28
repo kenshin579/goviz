@@ -1,3 +1,4 @@
+import { IN_ORDER, type Counts } from './crowd'
 import { duration, type IntervalState } from './format'
 import type { Mark } from './sequence'
 import type { EdgeCategory, ObjectKind, TraceEvent, TraceObject } from './types'
@@ -39,6 +40,12 @@ export function spanTooltip(
 ): string {
   const proc = span.state === 'running' && span.event?.proc !== undefined && span.event.proc >= 0 ? ` (P${span.event.proc})` : ''
   return `${intervalTooltip(label, span.state, span.event?.reason ?? '', object, L)}${proc} · ${duration(ns)}`
+}
+
+// crowdTooltip describes several goroutines that share a lane by how many are in which state.
+export function crowdTooltip(label: string, counts: Counts, L: TooltipCopy): string {
+  const parts = IN_ORDER.filter((s) => counts[s]).map((s) => `${L.states[s]} ${counts[s].toLocaleString('en-US')}`)
+  return `${label}\n${parts.join(' · ') || L.notAlive}`
 }
 
 // nodeTooltip describes a hovered graph node at the current playhead time.

@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { get } from 'svelte/store'
+import { get, type Readable } from 'svelte/store'
 import { createTraceStore } from './trace'
 import { MAX_LANES } from '../lib/lanes'
 import { EVENT_MS, TIME_MS, type Pace } from '../lib/playback'
 import { goroutine, handoff, MAIN_GO } from '../lib/testTrace'
+import type { TraceSummary } from '../lib/types'
 
 const opened = (summary = handoff()) => ({ path: '/tmp/trace.out', summary })
 
@@ -234,26 +235,94 @@ describe('selection', () => {
   })
 })
 
+// crowd is a trace with so many more goroutines, which do nothing.
+function crowd(n: number, label?: string): TraceSummary {
+  const sum = handoff()
+  sum.goroutines.push(...Array.from({ length: n }, (_, i) => goroutine(10 + i, { label })))
+  sum.runs![0].goroutines = sum.goroutines.map((g) => g.id)
+  return sum
+}
+
+// In the app something listens to everything at once.
+describe('while it is listened to', () => {
+  // listened says what came from every store, one thing after another.
+  function listened() {
+    const s = createTraceStore()
+    const heard: string[] = []
+    for (const name of ['view', 'track', 'code', 'collapsedGroups', 'sequence', 'metro', 'critical'] as const) {
+      (s[name] as Readable<unknown>).subscribe(() => heard.push(name))
+    }
+    const since = (what: () => void) => {
+      heard.length = 0
+      what()
+      return [...heard].sort()
+    }
+    return { s, since }
+  }
+  const EVERYTHING = ['code', 'collapsedGroups', 'critical', 'metro', 'sequence', 'track', 'view']
+
+  it('makes everything of another trace exactly once, and never from parts of two', () => {
+    const { s, since } = listened()
+    expect(since(() => s.load(opened(crowd(60, 'many'))))).toEqual(EVERYTHING)
+    expect(since(() => s.load(opened()))).toEqual(EVERYTHING)
+    expect(since(() => s.load(opened(crowd(3000))))).toEqual(EVERYTHING)
+    expect(get(s.sequence)!.list).toHaveLength(MAX_LANES)
+  })
+
+  it('stays as it is when only the selection changes', () => {
+    const { s, since } = listened()
+    s.load(opened(crowd(60, 'many')))
+    expect(since(() => s.setSelected(1))).toEqual([])
+    expect(since(() => s.select('channel ch'))).toEqual([])
+    expect(since(() => s.setSelected(15))).toEqual(['critical', 'metro', 'sequence']) // it gets its own lane
+    expect(since(() => s.toggleGroup('many'))).toEqual(['collapsedGroups', 'critical', 'metro', 'sequence'])
+    expect(since(() => s.setSelected(16))).toEqual([])
+    expect(since(() => s.seek(3))).toEqual([])
+  })
+
+  it('makes everything once when the same trace is read again', () => {
+    const { s, since } = listened()
+    s.load(opened(crowd(60, 'many')))
+    s.toggleGroup('many')
+    expect(since(() => s.refresh(opened(crowd(60, 'many'))))).toEqual(EVERYTHING)
+    expect(get(s.collapsedGroups)).toEqual(new Set()) // it is still open
+  })
+
+  it('keeps a goroutine of the runtime that is hidden', () => {
+    const { s } = listened()
+    s.load(opened(twoRuns()))
+    s.setRun(1)
+    s.setShowSystem(true)
+    s.setSelected(4)
+    s.setShowSystem(false)
+    s.toggleGroup('any')
+    expect(get(s.selectedId)).toBe(4)
+  })
+
+  it('keeps the steps when goroutines of the runtime are shown', () => {
+    const { s, since } = listened()
+    s.load(opened(twoRuns()))
+    expect(since(() => s.setShowSystem(true))).not.toContain('track')
+  })
+})
+
 describe('the metro map', () => {
-  it('is there whenever the sequence is, and has its lanes', () => {
+  it('is there with every trace, and has a line for every goroutine', () => {
     const s = createTraceStore()
     expect(get(s.metro)).toBeNull()
     s.load(opened())
-    expect([...get(s.metro)!.stops.keys()]).toEqual([...get(s.sequence)!.spans.keys()])
+    expect([...get(s.metro)!.stops.keys()]).toEqual([1, 2])
     s.load(opened(twoRuns()))
     s.setRun(1)
     s.setShowSystem(true)
     expect([...get(s.metro)!.colors.of.keys()]).toEqual([3]) // 4 is of the runtime
-    const crowd = handoff()
-    crowd.goroutines.push(...Array.from({ length: MAX_LANES }, (_, i) => goroutine(10 + i)))
-    crowd.runs![0].goroutines = crowd.goroutines.map((g) => g.id)
-    s.load(opened(crowd))
-    expect(get(s.metro)).toBeNull()
+    s.load(opened(crowd(MAX_LANES)))
+    expect(get(s.metro)!.stops.size).toBe(MAX_LANES + 2)
   })
 })
 
 describe('the critical path', () => {
-  it('is there whenever the sequence is, and stays the same with goroutines of the runtime', () => {
+  it('is there with every trace, and stays the same with goroutines of the runtime', () => {
     const s = createTraceStore()
     expect(get(s.critical)).toBeNull()
     s.load(opened())
@@ -268,32 +337,47 @@ describe('the critical path', () => {
     s.setShowSystem(true)
     expect(get(s.critical)!.rows).toHaveLength(2)
     expect(get(s.critical)).toMatchObject({ onPath: 1, total: alone.total, shares: alone.shares })
-    const crowd = handoff()
-    crowd.goroutines.push(...Array.from({ length: MAX_LANES }, (_, i) => goroutine(10 + i)))
-    crowd.runs![0].goroutines = crowd.goroutines.map((g) => g.id)
-    s.load(opened(crowd))
-    expect(get(s.critical)).toBeNull()
+    s.load(opened(crowd(MAX_LANES)))
+    expect(get(s.critical)).toMatchObject({ total: 80, onPath: 2 })
   })
 })
 
 describe('the sequence', () => {
-  it('is there with every trace that is not too crowded', () => {
+  it('is there with every trace, but never with too many lanes', () => {
     const s = createTraceStore()
     expect(get(s.sequence)).toBeNull()
     s.load(opened())
     expect(get(s.sequence)?.list.map((l) => l.name)).toEqual(['send', 'ch', 'main'])
-    const crowd = handoff()
-    crowd.goroutines.push(...Array.from({ length: MAX_LANES - 3 }, (_, i) => goroutine(10 + i)))
-    crowd.runs![0].goroutines = crowd.goroutines.map((g) => g.id)
-    s.load(opened(crowd))
-    expect(get(s.sequence)?.list).toHaveLength(MAX_LANES)
-    crowd.goroutines.push(goroutine(999))
-    crowd.runs![0].goroutines.push(999)
-    s.load(opened(crowd))
-    expect(get(s.sequence)).toBeNull()
+    for (const n of [MAX_LANES - 3, MAX_LANES, 3000]) {
+      s.load(opened(crowd(n)))
+      expect(get(s.sequence)?.list).toHaveLength(MAX_LANES)
+    }
     s.setSelected(2)
-    s.refresh(opened(crowd))
+    s.refresh(opened(crowd(3000)))
     expect(get(s.selectedId)).toBe(2)
+  })
+
+  it('has a goroutine that is picked in a lane of its own', () => {
+    const s = createTraceStore()
+    s.load(opened(crowd(60, 'many')))
+    const lanes = () => get(s.sequence)!.list.map((l) => l.name + l.number)
+    expect(lanes().sort()).toEqual(['ch', 'main', 'many×60', 'send'])
+    s.setSelected(12)
+    expect(lanes().sort()).toEqual(['ch', 'main', 'many', 'many×59', 'send'])
+    s.toggleGroup('many')
+    expect(lanes()).toHaveLength(63)
+    expect(get(s.selectedId)).toBe(12)
+    s.toggleGroup('many')
+    s.setSelected(null)
+    expect(lanes()).toHaveLength(4)
+  })
+
+  it('forgets a picked group when it is opened', () => {
+    const s = createTraceStore()
+    s.load(opened(crowd(60, 'many')))
+    s.select('× many')
+    s.toggleGroup('many')
+    expect(get(s.selected)).toBe('')
   })
 
   it('has lanes for goroutines of the runtime on request', () => {
@@ -332,7 +416,7 @@ describe('the sequence', () => {
 
 describe('collapsedGroups', () => {
   it('toggles a group key on and off', () => {
-    const s = createTraceStore()
+    const s = loaded()
     s.toggleGroup('worker')
     expect(get(s.collapsedGroups).has('worker')).toBe(true)
     s.toggleGroup('worker')

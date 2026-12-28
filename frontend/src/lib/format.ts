@@ -8,6 +8,14 @@ export function goroutineLabel(g: { id: number; name: string; label?: string; nt
   return g.nth ? `${name} ${g.nth}` : name
 }
 
+// labelParts is the same in two parts: the name, which others can have too, and the number.
+export function labelParts(g: Parameters<typeof goroutineLabel>[0]): [name: string, number: string] {
+  return [goroutineLabel({ ...g, nth: undefined }), (g.label || g.name) && g.nth ? String(g.nth) : '']
+}
+
+// times writes how many there are of one name: ×12, ×1,500.
+export const times = (n: number) => `×${n.toLocaleString('en-US')}`
+
 // duration writes nanoseconds the way they are easiest to compare: 1,539µs, 12.4ms, 830ms.
 export function duration(ns: number): string {
   const [value, unit] = ns < 1e7 ? [ns / 1e3, 'µs'] : [ns / 1e6, 'ms']

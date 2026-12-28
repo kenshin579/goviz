@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { cutText, duration, goroutineLabel, labelsOf, effectiveEnd, stateColor, categoryColor, taskColor } from './format'
+import { cutText, duration, goroutineLabel, labelParts, labelsOf, effectiveEnd, stateColor, categoryColor, taskColor, times } from './format'
 
 describe('goroutineLabel', () => {
   it('uses the name when present', () => {
@@ -11,6 +11,22 @@ describe('goroutineLabel', () => {
   it('prefers the label, with its number', () => {
     expect(goroutineLabel({ id: 7, name: 'main.run.func1', label: 'worker', nth: 2 })).toBe('worker 2')
     expect(goroutineLabel({ id: 7, name: 'main.run.func1', label: 'worker' })).toBe('worker')
+  })
+})
+
+describe('labelParts', () => {
+  it('has the name that others share and the number apart', () => {
+    expect(labelParts({ id: 7, name: 'main.run.func1', label: 'worker', nth: 3 })).toEqual(['worker', '3'])
+    expect(labelParts({ id: 7, name: 'worker', nth: 3 })).toEqual(['worker', '3'])
+    expect(labelParts({ id: 7, name: 'main.main' })).toEqual(['main.main', ''])
+    expect(labelParts({ id: 7, name: '' })).toEqual(['g7', ''])
+    expect(labelParts({ id: 7, name: '', nth: 3 })).toEqual(['g7', '']) // which is a number already
+  })
+})
+
+describe('times', () => {
+  it('is how many there are', () => {
+    expect([times(12), times(1500)]).toEqual(['×12', '×1,500'])
   })
 })
 

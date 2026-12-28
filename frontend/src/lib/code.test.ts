@@ -171,6 +171,8 @@ describe('waitingAt', () => {
     expect(at(3)).toEqual({ '0:9': [1] })
     expect(at(4)).toEqual({ '0:9': [1] })
     expect(at(5)).toEqual({})
+    const both = { ...track, waits: track.waits.flatMap((w) => [w, { ...w, goId: 2 }]) }
+    expect(Object.fromEntries(waitingAt(m, both, 3))).toEqual({ '0:9': [1, 2] })
   })
 })
 

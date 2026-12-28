@@ -1,17 +1,18 @@
 import { describe, it, expect } from 'vitest'
 import { axisOf } from './axis'
 import {
-  apart, arrowsOf, arrowUnder, dragged, drifted, pillarsOf, pillarUnder, piecesOf, sceneOf, START, strengthOf, tallOf, thinned,
+  apart, arrowsOf, arrowUnder, dragged, drifted, endsOf, pillarsOf, pillarUnder, piecesOf, sceneOf, START, strengthOf, tallOf, thinned,
   type Arrow, type Camera, type Pillar,
 } from './ring'
+import { makeLanes } from './lanes'
 import { makeSequence } from './sequence'
 import { makeTrack } from './steps'
 import { handoff, play } from './testTrace'
 import type { TraceSummary } from './types'
 
-function build(sum: TraceSummary, pace: 'event' | 'time' = 'event') {
+function build(sum: TraceSummary, pace: 'event' | 'time' = 'event', closed: string[] = []) {
   const track = makeTrack(sum)
-  const seq = makeSequence(sum, track)
+  const seq = makeSequence(sum, track, makeLanes(sum, track, new Set(closed)))
   const axis = axisOf(track, pace)
   const height = (p: number) => axis(p) / track.steps.length
   const pillars = pillarsOf(seq, height)
@@ -70,6 +71,43 @@ describe('arrowsOf', () => {
   it('has none from nobody and none back to the same one', () => {
     const b = build(play(2, '1 run', '2 create 1', '1 block a receive', '2 run', '1 wake', '1 run', '1 block a receive', '1 wake 1'))
     expect(arrowsOf(b.seq, b.pillars, b.height).map(b.way)).toEqual(['1 → 2 start at 2'])
+  })
+})
+
+describe('goroutines that share a pillar', () => {
+  const pair = play(3, '1 run', '2 create 1', '3 create 1', '2 run', '2 block a receive', '3 run', '2 wake 3', '3 end', '2 run', '2 end')
+  const b = build(pair, 'event', ['w'])
+
+  it('are one pillar, from the first of them to the last', () => {
+    expect(b.pillars).toHaveLength(2)
+    expect(b.pillars[1]).toEqual({ lane: b.seq.goroutine.get(2), from: b.height(2), to: b.height(10) }) // the first step is where all of it begins
+  })
+
+  it('have an arrow when one wakes the other', () => {
+    expect(arrowsOf(b.seq, b.pillars, b.height).map((a) => [a.from, a.to])).toEqual([[0, 1], [0, 1], [1, 1]])
+  })
+
+  it('have it come from inside of the circle', () => {
+    const scene = sceneOf(8, { width: 900, height: 700 }, { turn: 0.4, tilt: 0.5 })
+    for (const height of [0.2, 0.7]) {
+      for (let i = 0; i < 8; i++) {
+        const [[x, y], end] = endsOf({ from: i, to: i, height }, scene)
+        const [cx, cy] = scene.middle(height)
+        expect(end).toEqual(scene.at(i, height))
+        expect(Math.hypot(x - end[0], y - end[1])).toBeCloseTo(26)
+        expect(Math.hypot(x - cx, y - cy)).toBeCloseTo(Math.hypot(end[0] - cx, end[1] - cy) - 26)
+      }
+    }
+    expect(endsOf({ from: 1, to: 5, height: 0.2 }, scene)).toEqual([scene.at(1, 0.2), scene.at(5, 0.2)])
+    const arrow = arrowsOf(b.seq, b.pillars, b.height)[2]
+    const [[x, y], end] = endsOf(arrow, scene)
+    expect(arrowUnder([arrow], scene, 0, (x + end[0]) / 2, (y + end[1]) / 2)).toBe(arrow)
+  })
+
+  it('never goes past the middle of a small circle', () => {
+    const scene = sceneOf(2, { width: 900, height: 700 }, { turn: 0, tilt: 0 })
+    const flat = [0, 1].map((i) => endsOf({ from: i, to: i, height: 0.5 }, { ...scene, middle: () => [scene.at(i, 0.5)[0] + 10, scene.at(i, 0.5)[1]] }))
+    flat.forEach(([start, end]) => expect(start[0] - end[0]).toBeCloseTo(10))
   })
 })
 

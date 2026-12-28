@@ -5,13 +5,15 @@
   import { prefs } from '../stores/prefs'
   import { axisOf, positionOn, type Axis } from '../lib/axis'
   import {
-    arrowsOf, FOOT, HEAD, holdAt, joined, lasts, layoutCritical, linkUnder, mostOf, partOf, roundTimes, shaftEnd, stateOf, totalText, towardsWoken,
+    arrowsOf, downTo, FOOT, HEAD, holdAt, joined, lasts, layoutCritical, linkUnder, mostOf, partOf, roundTimes, shaftEnd, stateOf, totalText, towardsWoken,
     type Critical, type CriticalLayout,
   } from '../lib/critical'
   import { cutText, duration, labelsOf, type IntervalState } from '../lib/format'
+  import { countsAt } from '../lib/crowd'
+  import { laneName } from '../lib/lanes'
   import { bring } from '../lib/reveal'
   import { focusOn, linkName, spanAt, touches, type Focus, type Mark, type Sequence, type Span } from '../lib/sequence'
-  import { markTooltip, spanTooltip } from '../lib/tooltip'
+  import { crowdTooltip, markTooltip, spanTooltip } from '../lib/tooltip'
   import type { EdgeCategory } from '../lib/types'
   import { stepper } from '../lib/wheel'
   import { penOf, sized } from './pen'
@@ -38,16 +40,21 @@
   $: labels = labelsOf($summary?.goroutines ?? [])
   $: axis = ($track ? axisOf($track, 'time') : (p) => p) as Axis
   $: focus = $sequence ? focusOn($sequence, $selected) : null
-  $: names = width ? namesWidth($critical, $sequence, width) : 0
+  $: names = width ? namesWidth($critical, $sequence, width, $dict) : 0
   $: layout = $critical && $track && layoutCritical($critical, $track.steps.length, { width, height }, names)
   $: bars = $critical && $sequence && layout ? barsOf($critical, $sequence, layout, axis, focus) : []
   $: arrows = $critical && layout ? shapesOf($critical, layout, axis, focus) : []
   $: notes = $critical && layout ? notesOf($critical, layout, axis, focus, $dict) : []
   $: void [layout, bars, arrows, notes, top, $position, $step, focus, $dict, $palette], draw()
   $: follow($step, layout)
-  $: if ($playing || $step >= 0) tip = null
+  $: void [$playing, $step, $critical], (tip = null)
 
-  const nameOf = (lane: number) => labels.get($sequence?.list[lane].goId ?? 0) ?? ''
+  // nameOf is what to call a lane, and whoOf one goroutine.
+  function nameOf(lane: number): string {
+    const { goId, number } = $sequence!.list[lane]
+    return goId ? whoOf(goId) : `${laneName($sequence!.list[lane], $dict)} ${number}`
+  }
+  const whoOf = (goId: number) => labels.get(goId) ?? `g${goId}`
 
   const measurer = document.createElement('canvas').getContext('2d')
   function measure(text: string, font: string): number {
@@ -59,9 +66,10 @@
   const TIME = `500 11px ${MONO}`
   const NOTE = `600 11.5px ${SANS}`
   const SMALL = `500 11px ${SANS}`
-  function namesWidth(c: Critical | null, seq: Sequence | null, room: number): number {
+  function namesWidth(c: Critical | null, seq: Sequence | null, room: number, D: typeof $dict): number {
     const widths = (c?.rows ?? []).map((lane) => {
-      const { name, number } = seq!.list[lane]
+      const { number } = seq!.list[lane]
+      const name = laneName(seq!.list[lane], D)
       const held = c!.held.get(lane)
       return measure(name + (number && ` ${number}`), NAME) + (held === undefined ? 0 : measure(duration(held), TIME) + 14)
     })
@@ -148,10 +156,10 @@
       }
       const { link } = h
       if (i && link && link.from !== undefined && Math.max(free, before) > 24) {
-        const text = linkName($sequence!, link, D.collector)
+        const text = linkName($sequence!, link, D)
         const wide = measure(text, NOTE) + 12
         const side = !text ? 0 : free >= wide ? 1 : before >= wide ? -1 : 0
-        const y = L.y(h.lane) - (Math.sign(L.y(h.lane) - L.y(c.holds[i - 1].lane)) * L.row) / 2
+        const y = L.y(h.lane) - (downTo(L, c.holds[i - 1].lane, h.lane) * L.row) / 2
         if (side) notes.push({ text, x: x + side * 7, y, align: side > 0 ? 'left' : 'right', link, from: h.from, bright: !f || touches(f, link) })
       }
       before = free
@@ -165,7 +173,7 @@
     const own = seq?.goroutine.get($track?.steps[k]?.event?.goId ?? $view?.goroutines[0]?.id ?? 0)
     if (!seq || !c || !L || own === undefined || L.height <= height || dragging) return
     const mark = seq.marks[k]
-    const ends = [own, mark?.from, mark?.to].flatMap((lane) => (lane === undefined || seq.list[lane].goId === undefined ? [] : L.y(lane)))
+    const ends = [own, mark?.from, mark?.to].flatMap((lane) => (lane === undefined || seq.list[lane].kind ? [] : L.y(lane)))
     const around = (ys: number[]) => ({ top: Math.min(...ys) - L.row - HEAD, bottom: Math.max(...ys) + L.row - HEAD })
     await tick() // the picture may be higher now
     // What is behind the names of the times and above the rows can not be seen.
@@ -239,7 +247,7 @@
       write(text, x, y, NOTE, color, (from <= $step ? 1 : link ? LATER : 0.65) * (bright ? 1 : P.ghost), align)
     }
 
-    for (const lane of seq.stuck) cross(P.state.blocked, bright(lane) * ($step < t.steps.length - 1 ? 0.45 : 1), last + 10, L.y(lane))
+    for (const lane of seq.stuck.keys()) cross(P.state.blocked, bright(lane) * ($step < t.steps.length - 1 ? 0.45 : 1), last + 10, L.y(lane))
     const goal = c.holds[c.holds.length - 1]
     if (goal) dot(xOf(goal.to), L.y(goal.lane), Math.min(5.5, L.row / 3), 1, P.ring, P.canvasBg, 1.8)
 
@@ -250,10 +258,10 @@
     if (mark && mark.kind !== 'wait') {
       const m = towardsWoken(mark)
       if (m.from !== undefined && m.to !== undefined) {
-        const down = Math.sign(L.y(m.to) - L.y(m.from))
+        const down = downTo(L, m.from, m.to)
         const color = colorOf(m.kind === 'start' ? 'start' : m.category)
         const alpha = !focus || touches(focus, m) ? 1 : P.ghost
-        stroke(color, c.holds[holdAt(c, $step)]?.from === $step ? 3.4 : 1.6, alpha, [at, L.y(m.from)], [at, shaftEnd(L, m.to, down)])
+        if (m.from !== m.to) stroke(color, c.holds[holdAt(c, $step)]?.from === $step ? 3.4 : 1.6, alpha, [at, L.y(m.from)], [at, shaftEnd(L, m.to, down)])
         ctx.globalAlpha = alpha
         ctx.fillStyle = color
         ctx.beginPath()
@@ -273,7 +281,7 @@
     }
     for (const { x, text } of times) write(text, x, foot + 11, SMALL, P.muted)
     if (hold) {
-      const text = $dict.upTo(nameOf(hold.lane), $dict.whys[partOf(hold, $position).why])
+      const text = $dict.upTo(whoOf(hold.goId), $dict.whys[partOf(hold, $position).why])
       const half = measure(text, NAME) / 2 + 8
       write(text, Math.max(half, Math.min(width - half, now)), Math.max(L.top - HEAD / 2, top + HEAD / 2), NAME, P.ring)
     }
@@ -287,7 +295,8 @@
         if (y < top - L.row || y > top + height + L.row) continue
         const held = c.held.get(lane)
         const time = held === undefined ? '' : duration(held)
-        const { name, number } = seq.list[lane]
+        const { number } = seq.list[lane]
+        const name = laneName(seq.list[lane], $dict)
         const room = names - 20 - (time && measure(time, TIME) + 10)
         write(cutText(name, number && ` ${number}`, (s) => measure(s, NAME) <= room), 10, y, NAME, hold?.lane === lane ? P.ring : time ? P.text : P.muted, bright(lane), 'left')
         if (time) write(time, names - 10, y, TIME, P.muted, bright(lane), 'right')
@@ -333,18 +342,24 @@
     if (y < top + HEAD || y > top + height - FOOT) return ''
     const objectOf = (o: number | undefined) => (o ? ($view!.objects?.[o] ?? null) : null)
     const lane = L.laneAt(y)
-    if (x < names) return lane < 0 ? '' : nameOf(lane) + (c.held.has(lane) ? `\n${$dict.onPath} · ${duration(c.held.get(lane)!)}` : '')
+    if (x < names) {
+      if (lane < 0 || !c.held.has(lane)) return lane < 0 ? '' : nameOf(lane)
+      const some = seq.crowds.has(lane) ? $dict.passes(c.passed.get(lane)!) : $dict.onPath
+      return `${nameOf(lane)}\n${some} · ${duration(c.held.get(lane)!)}`
+    }
     const { link, from } = c.holds[linkUnder(c, L, axis, x, y)] ?? {}
     if (link && from) {
       const e = $track!.steps[from].event!
-      return markTooltip(e, link, objectOf(e.object), (id) => labels.get(id) ?? `g${id}`, $dict)
+      return markTooltip(e, link, objectOf(e.object), whoOf, $dict)
     }
     const along = L.along(x)
-    const s = lane < 0 ? null : spanAt(seq, lane, axis, along)
-    if (!s) return ''
     const at = positionOn($track!, 'time', along)
     const hold = c.holds[holdAt(c, at)]
-    const text = spanTooltip(nameOf(lane), s, objectOf(s.event?.object), lasts($track!, s), $dict)
+    const crowd = seq.crowds.get(lane)
+    if (crowd && hold?.lane !== lane) return crowdTooltip(nameOf(lane), countsAt(crowd, along, axis), $dict)
+    const s = lane < 0 ? null : spanAt(crowd ? seq.of.get(hold.goId) : seq.spans.get(lane), axis, along)
+    if (!s) return ''
+    const text = spanTooltip(crowd ? whoOf(hold.goId) : nameOf(lane), s, objectOf(s.event?.object), lasts($track!, s), $dict)
     if (hold?.lane !== lane) return text
     const { state, why } = partOf(hold, at)
     return `${text}\n${$dict.onPath}` + (state === 'blocked' ? ` · ${$dict.whys[why]}` : '')
@@ -378,7 +393,7 @@
   {#if $critical}
     <div class="sum">
       {#if $critical.holds.length}
-        <b>{totalText($critical, nameOf($critical.holds[$critical.holds.length - 1].lane), $dict)}</b>
+        <b>{totalText($critical, whoOf($critical.holds[$critical.holds.length - 1].goId), $dict)}</b>
         {#each $critical.shares as { why, ns }, i}
           <span style="border-left-color:{$palette.state[stateOf(why)]}" title={why === 'outside' ? $dict.outsideHow : undefined}>{i ? '+ ' : ''}{$dict.whys[why]} {duration(ns)}</span>
         {/each}
