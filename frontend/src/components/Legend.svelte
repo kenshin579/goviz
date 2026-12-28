@@ -62,7 +62,7 @@
     {#if $sequence?.stuck.length}
       <span class="item"><svg width="10" height="10" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8" stroke={$palette.state.blocked} stroke-width="2" /></svg>{$dict.neverWoke}</span>
     {/if}
-    <span class="hint">{view === 'metro' ? $dict.metroHow : view === 'critical' ? $dict.criticalHow : $dict.seqHow}</span>
+    <span class="hint">{{ sequence: $dict.seqHow, metro: $dict.metroHow, critical: $dict.criticalHow, ring: $dict.ringHow }[view]}</span>
   {/if}
   {#if $guide === 'inline' && view === 'timeline'}
     <span class="hint">{$dict.legFocusHint}</span>

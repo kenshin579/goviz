@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { axisOf } from './axis'
 import { t } from './i18n'
-import { HEAD, ROW, focusOn, headerLines, labelOf, layoutOf, makeSequence, markAt, pathOf, revealAcross, spanAt, touches, type Mark } from './sequence'
+import { HEAD, ROW, focusOn, headerLines, labelOf, layoutOf, linkName, makeSequence, markAt, pathOf, revealAcross, spanAt, touches, type Mark } from './sequence'
 import { makeTrack, type Step } from './steps'
-import { goroutine, handoff } from './testTrace'
+import { goroutine, handoff, play } from './testTrace'
 import type { TraceEvent, TraceSummary } from './types'
 
 const trace = handoff()
@@ -145,6 +145,34 @@ describe('spanAt', () => {
     expect(spanAt(seq, MAIN, byEvent, 5)?.state).toBe('runnable')
     expect(spanAt(seq, SEND, byEvent, 1)).toBeNull()
     expect(spanAt(seq, CH, byEvent, 3)).toBeNull()
+  })
+
+  it('finds the same as going through all of them, also when several began at once', () => {
+    const sum = play(2, '1 run', '2 create 1', '1 block a receive', '+0 2 run', '+0 1 wake 2 send', '+0 1 run', '2 end', '1 block b receive', '1 wake', '1 run', '1 end')
+    const t = makeTrack(sum)
+    const s = makeSequence(sum, t)
+    for (const pace of ['event', 'time'] as const) {
+      const axis = axisOf(t, pace)
+      for (const [lane, spans] of s.spans) {
+        for (let row = -0.5; row < t.steps.length + 1; row += 0.25) {
+          const all = spans.filter((span) => axis(span.from) <= row && row < axis(span.to))
+          expect(spanAt(s, lane, axis, row)).toBe(all[0] ?? null)
+        }
+      }
+    }
+  })
+})
+
+describe('linkName', () => {
+  it('is what the goroutines have to do with each other', () => {
+    expect([2, 3, 5].map((k) => linkName(seq, seq.marks[k]!, 'GC'))).toEqual(['go', 'ch', 'ch'])
+    expect(linkName(seq, { ...seq.marks[5]!, via: undefined }, 'GC')).toBe('')
+  })
+
+  it('has the number of a channel, and the word for the garbage collector', () => {
+    const list = [{ key: 'a', kind: 'channel', name: 'ch', number: '#2' }, { key: 'b', kind: 'library', name: 'garbage collector', number: '' }] as const
+    const of = (via: number) => linkName({ ...seq, list: [...list] }, { step: 1, kind: 'wait', from: 0, via, category: 'other' }, 'GC')
+    expect([of(0), of(1)]).toEqual(['ch #2', 'GC'])
   })
 })
 

@@ -17,7 +17,7 @@
 
 <div class="tabs" data-tour="views">
   {#each VIEWS as v}
-    <button aria-pressed={view === v} disabled={v !== 'timeline' && !$sequence} title={v !== 'timeline' && !$sequence ? $dict.crowded : undefined} on:click={() => picture.set(v)}>
+    <button aria-pressed={view === v} disabled={v !== 'timeline' && !$sequence} title={v !== 'timeline' && !$sequence ? $dict.crowded : $dict.views[v][1]} on:click={() => picture.set(v)}>
       <b>{$dict.views[v][0]}</b><span>{$dict.views[v][1]}</span>
     </button>
   {/each}
@@ -53,14 +53,14 @@
   button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   label { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; padding: 0 12px; flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
   select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; height: 28px; padding: 0 6px; width: 128px; cursor: pointer; }
-  p { margin: auto 12px auto auto; font-size: 12px; line-height: 1.4; color: var(--muted); text-align: right; }
-  @media (max-width: 1150px) {
+  p { flex: none; width: 190px; margin: auto 12px auto auto; font-size: 12px; line-height: 1.4; color: var(--muted); text-align: right; }
+  @media (max-width: 1320px) {
     button { padding-left: 9px; padding-right: 9px; }
     label { gap: 5px; padding: 0 8px; }
     select { width: 104px; }
   }
   /* There is no room for them, and below 900px the picture and the code need the height. */
-  @media (max-width: 1000px) {
+  @media (max-width: 1170px) {
     span { display: none; }
   }
 </style>

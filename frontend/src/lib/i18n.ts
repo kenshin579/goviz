@@ -84,6 +84,7 @@ export interface Dict {
   offPath: (n: number) => string
   walkFrom: string
   criticalHow: string
+  ringHow: string
   fold: (funcs: number, lines: number) => string
   jump: (n: number) => string
   missingT: string
@@ -103,6 +104,8 @@ export interface Dict {
   card3Desc: string
   card4Title: string
   card4Desc: string
+  card5Title: string
+  card5Desc: string
   sampleBtn: string
   noTracePre: string
   noTracePost: string
@@ -115,6 +118,8 @@ export interface Dict {
   mtStripD: string
   crStripT: string
   crStripD: string
+  rgStripT: string
+  rgStripD: string
   tlStripT: string
   tlStripD: string
   grStripT: string
@@ -183,7 +188,7 @@ const en: Dict = {
   },
   views: {
     sequence: ['Sequence', 'Who woke whom'], metro: ['Metro map', 'Where they queue'], critical: ['Critical path', 'Why it took this long'],
-    timeline: ['Timeline & graph', 'One row per goroutine'],
+    ring: ['3D', 'The whole shape'], timeline: ['Timeline & graph', 'One row per goroutine'],
   },
   crowded: 'There are too many goroutines here for the other pictures.',
   focus: 'Focus',
@@ -228,6 +233,7 @@ const en: Dict = {
   offPath: (n) => `${n} not on the path`,
   walkFrom: 'end of the path',
   criticalHow: 'The solid path is what took the time. To be faster, it has to get shorter.',
+  ringHow: 'Every pillar is a goroutine and time runs down. The disc is now. Drag to turn it.',
   fold: (funcs, lines) => (funcs ? `${funcs} function${funcs === 1 ? '' : 's'} without events` : `${lines} lines`),
   jump: (n) => `Go to the next event of this line (${n} in all)`,
   missingT: 'Source not found',
@@ -246,8 +252,10 @@ const en: Dict = {
   card2Desc: 'Every goroutine is a line that moves between the CPU and what it waits for. Lines that pile up in a band show where they get stuck.',
   card3Title: '③ Critical path',
   card3Desc: 'From the end back to the start, always to the goroutine that woke the next one. This path is as long as everything took.',
-  card4Title: '④ Source code',
-  card4Desc: 'The line that woke and the line that was waiting light up together, with a note on who waits where.',
+  card4Title: '④ 3D',
+  card4Desc: 'Every goroutine is a pillar and time runs down. Turn it to see the shape of the whole program, or to show it to someone.',
+  card5Title: '⑤ Source code',
+  card5Desc: 'The line that woke and the line that was waiting light up together, with a note on who waits where.',
   sampleBtn: '▶  Explore a sample trace',
   noTracePre: 'No trace yet? Create one with',
   noTracePost: 'and open it here.',
@@ -260,6 +268,8 @@ const en: Dict = {
   mtStripD: 'time runs to the right · click a line or the name of a band to focus on it · click anywhere else to go to that moment · scroll to step',
   crStripT: 'CRITICAL PATH',
   crStripD: 'always in real time · arrows go from who woke to who was woken · click one to go to that event · click a name to focus on it · drag to scrub · scroll to step',
+  rgStripT: '3D',
+  rgStripD: 'time runs down · the disc is now · drag to turn it · click a pillar to focus on it · click an arrow to go to that event · scroll to step',
   tlStripT: 'TIMELINE',
   tlStripD: 'one lane per goroutine · hover a bar to see why it blocked · drag to scrub',
   grStripT: 'LIVE GRAPH',
@@ -290,7 +300,7 @@ const en: Dict = {
   tour: (view) => [
     {
       title: 'Choose a picture',
-      body: 'The same trace in four ways. Sequence is for following who woke whom, step by step. The metro map is for finding what goroutines queue for. The critical path is for finding out what to make faster. Timeline & graph is for seeing at a glance when each goroutine worked and waited.',
+      body: 'The same trace in five ways. Sequence is for following who woke whom, step by step. The metro map is for finding what goroutines queue for. The critical path is for finding out what to make faster. 3D is for seeing the shape of the whole, and for showing it to someone. Timeline & graph is for seeing at a glance when each goroutine worked and waited.',
     },
     {
       title: 'Read the picture',
@@ -298,6 +308,7 @@ const en: Dict = {
         sequence: 'Every vertical line is a goroutine or a channel, and time runs down. An arrow points the way a value or a signal went (inferred). Click a name to focus on it, or an arrow to go to that event.',
         metro: 'Every line is a goroutine, and time runs to the right. A band is a place where it can be: on the CPU, in the queue for one, or waiting for a channel or a lock. Many lines in one band mean a queue there. A dot marks who was woken (inferred). Click a line or the name of a band to focus on it.',
         critical: 'The solid path leads through whatever took the time: from the end back to the start, always to the goroutine that woke the next one (inferred). An arrow goes from who woke to who was woken. What is faint was not on the path. The line above the picture says what the time on the path went by with. Click an arrow to go to that event, or a name to focus on it.',
+        ring: 'Every pillar is a goroutine, and time runs down. The disc is now: what is above it has happened, what is below it has not. An arrow points the way a value or a signal went (inferred). Drag to turn the picture; while it plays it goes around slowly. Click a pillar to focus on it, or an arrow to go to that event. For the exact order and times, the other pictures are better.',
         timeline: 'Each row on top is one goroutine over time: {run} running, gray runnable (waiting for a CPU), {blk} blocked. Below, every circle is a goroutine right now, and a line lights up when one wakes another (inferred). Click a circle to focus on it.',
       }[view],
     },
@@ -356,7 +367,7 @@ const ko: Dict = {
   },
   views: {
     sequence: ['시퀀스', '누가 누구를 깨웠나'], metro: ['노선도', '어디에 줄이 서나'], critical: ['되짚기', '왜 이만큼 걸렸나'],
-    timeline: ['타임라인·그래프', '고루틴마다 한 줄'],
+    ring: ['3D', '전체 모양'], timeline: ['타임라인·그래프', '고루틴마다 한 줄'],
   },
   crowded: '고루틴이 너무 많아 다른 그림으로는 그리지 못합니다.',
   focus: '강조',
@@ -401,6 +412,7 @@ const ko: Dict = {
   offPath: (n) => `길 밖 ${n}개`,
   walkFrom: '되짚기 시작한 곳',
   criticalHow: '진하게 이어진 길이 걸린 시간을 정했습니다. 빨라지려면 이 길이 짧아져야 합니다.',
+  ringHow: '기둥 하나가 고루틴이고 아래로 갈수록 나중입니다. 원판이 지금입니다. 끌면 돌아갑니다.',
   fold: (funcs, lines) => (funcs ? `사건이 없는 함수 ${funcs}개` : `${lines}줄`),
   jump: (n) => `이 줄의 다음 사건으로 (모두 ${n}번)`,
   missingT: '소스를 찾지 못했습니다',
@@ -419,8 +431,10 @@ const ko: Dict = {
   card2Desc: '고루틴이 선 하나이고, CPU와 기다리는 곳 사이를 오갑니다. 한 띠에 선이 쌓이면 그곳에서 막힌 것입니다.',
   card3Title: '③ 되짚기',
   card3Desc: '끝에서 처음으로, 깨워 준 고루틴을 따라 거슬러 갑니다. 이 길의 길이가 전체 시간입니다.',
-  card4Title: '④ 소스 코드',
-  card4Desc: '깨운 줄과 기다리던 줄이 함께 켜지고, 누가 어느 줄에서 기다리는지 옆에 표시됩니다.',
+  card4Title: '④ 3D',
+  card4Desc: '고루틴이 기둥 하나이고 아래로 갈수록 나중입니다. 돌려 보며 전체 모양을 보거나 남에게 보여 줍니다.',
+  card5Title: '⑤ 소스 코드',
+  card5Desc: '깨운 줄과 기다리던 줄이 함께 켜지고, 누가 어느 줄에서 기다리는지 옆에 표시됩니다.',
   sampleBtn: '▶  샘플 트레이스 살펴보기',
   noTracePre: '아직 트레이스가 없나요?',
   noTracePost: '명령으로 만든 뒤 여기서 열어보세요.',
@@ -433,6 +447,8 @@ const ko: Dict = {
   mtStripD: '오른쪽으로 갈수록 나중 · 선이나 띠 이름을 클릭하면 그것만 강조 · 다른 곳을 클릭하면 그 순간으로 · 스크롤하면 사건 이동',
   crStripT: '되짚기',
   crStripD: '늘 실제 시간 · 화살표는 깨운 쪽에서 깨어난 쪽으로 · 클릭하면 그 사건으로 · 이름을 클릭하면 그것만 강조 · 드래그로 탐색 · 스크롤하면 사건 이동',
+  rgStripT: '3D',
+  rgStripD: '아래로 갈수록 나중 · 원판이 지금 · 끌면 돌아감 · 기둥을 클릭하면 그것만 강조 · 화살표를 클릭하면 그 사건으로 · 스크롤하면 사건 이동',
   tlStripT: '타임라인',
   tlStripD: '고루틴마다 한 줄 · 막대에 호버하면 차단 이유 · 드래그로 탐색',
   grStripT: '라이브 그래프',
@@ -463,7 +479,7 @@ const ko: Dict = {
   tour: (view) => [
     {
       title: '그림 고르기',
-      body: '같은 기록을 네 가지로 봅니다. 누가 누구를 깨웠는지 순서대로 따라갈 때는 시퀀스, 어디에 줄이 서는지 찾을 때는 노선도, 어디를 줄여야 빨라지는지 찾을 때는 되짚기, 고루틴마다 언제 일하고 기다렸는지 한눈에 볼 때는 타임라인·그래프입니다.',
+      body: '같은 기록을 다섯 가지로 봅니다. 누가 누구를 깨웠는지 순서대로 따라갈 때는 시퀀스, 어디에 줄이 서는지 찾을 때는 노선도, 어디를 줄여야 빨라지는지 찾을 때는 되짚기, 전체 모양을 보거나 보여 줄 때는 3D, 고루틴마다 언제 일하고 기다렸는지 한눈에 볼 때는 타임라인·그래프입니다.',
     },
     {
       title: '그림 읽기',
@@ -471,6 +487,7 @@ const ko: Dict = {
         sequence: '세로줄 하나가 고루틴이나 채널이고, 아래로 갈수록 나중입니다. 화살표는 값이나 신호가 간 방향입니다(추정). 이름을 누르면 그것만 강조되고, 화살표를 누르면 그 사건으로 갑니다.',
         metro: '선 하나가 고루틴이고 오른쪽으로 갈수록 나중입니다. 띠는 고루틴이 있는 곳입니다. CPU에서 실행 중이거나, 코어를 기다리거나, 채널이나 락을 기다립니다. 한 띠에 선이 많으면 그곳에 줄이 선 것입니다. 점은 깨어난 고루틴입니다(추정). 선이나 띠 이름을 누르면 그것만 강조됩니다.',
         critical: '진하게 이어진 길이 걸린 시간을 정했습니다. 끝에서부터 깨워 준 쪽으로 거슬러 간 길입니다(추정). 화살표는 깨운 쪽에서 깨어난 쪽으로 갑니다. 흐린 것은 길 밖의 일입니다. 그림 위의 줄은 길 위의 시간이 어디에 쓰였는지 나눈 것입니다. 화살표를 누르면 그 사건으로 가고, 이름을 누르면 그것만 강조됩니다.',
+        ring: '기둥 하나가 고루틴이고 아래로 갈수록 나중입니다. 원판이 지금입니다. 그 위는 이미 일어난 일이고 아래는 아직 일어나지 않은 일입니다. 화살표는 값이나 신호가 간 방향입니다(추정). 끌면 돌아가고, 재생하는 동안에는 천천히 돕니다. 기둥을 누르면 그것만 강조되고, 화살표를 누르면 그 사건으로 갑니다. 정확한 순서와 시간은 다른 그림에서 읽는 편이 낫습니다.',
         timeline: '위쪽 한 줄이 고루틴 하나입니다. {run}은 실행 중, 회색은 실행 대기(CPU 기다림), {blk}은 차단됨. 아래 원은 지금 시점의 고루틴이고, 하나가 다른 하나를 깨우면 선이 켜집니다(추정). 원을 누르면 그것만 강조됩니다.',
       }[view],
     },
