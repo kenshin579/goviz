@@ -1,11 +1,9 @@
 <script lang="ts">
-  import { OpenTraceDialog, LoadSampleTrace, PickSourceFolder } from '../wailsjs/go/main/App'
+  import { OpenTraceDialog, LoadExample, PickSourceFolder } from '../wailsjs/go/main/App'
   import type { main } from '../wailsjs/go/models'
   import { traceStore } from './stores/trace'
   import { prefs } from './stores/prefs'
   import type { OpenedTrace } from './lib/types'
-  import TimelineCanvas from './components/TimelineCanvas.svelte'
-  import GraphCanvas from './components/GraphCanvas.svelte'
   import SequenceCanvas from './components/SequenceCanvas.svelte'
   import MetroCanvas from './components/MetroCanvas.svelte'
   import CriticalCanvas from './components/CriticalCanvas.svelte'
@@ -20,11 +18,11 @@
   import SettingsPopup from './components/SettingsPopup.svelte'
   import GuideTour from './components/GuideTour.svelte'
   import CalloutChip from './components/CalloutChip.svelte'
+  import { EXAMPLES } from './lib/examples'
   import { duration } from './lib/format'
-  import { withColorWords } from './lib/i18n'
 
-  const { summary, path, runIndex, view, track, playing } = traceStore
-  const { dict, theme, sys, guide, picture, onboarded, cb } = prefs
+  const { summary, path, example, runIndex, view, track, playing } = traceStore
+  const { dict, theme, sys, guide, picture, onboarded } = prefs
   let error = ''
   let loading = false
   let settingsOpen = false
@@ -38,14 +36,13 @@
 
   // Reflect theme on <html> so the CSS variable sets switch app-wide.
   $: if (typeof document !== 'undefined') document.documentElement.dataset.theme = $theme
-  // prefs.sys is the persisted source of truth; traceStore mirrors it for the
-  // existing filter plumbing (both canvases draw traceStore.view).
+  // prefs.sys is the persisted source of truth; traceStore mirrors it.
   $: traceStore.setShowSystem($sys)
 
   $: runs = $summary?.runs ?? []
   $: note = (i: number) => {
     const { title, body } = $dict.tour($picture)[i]
-    return { title: `${title}.`, body: withColorWords(body, $dict, $cb) }
+    return { title: `${title}.`, body }
   }
 
   // Gets a trace from the Go side and hands it to take, unless the user cancelled.
@@ -67,7 +64,7 @@
     onLoaded()
   }
   const open = () => get(OpenTraceDialog, show)
-  const openSample = () => get(LoadSampleTrace, show)
+  const openExample = (id: string) => get(() => LoadExample(id), show)
   const pickFolder = () =>
     get(
       () => PickSourceFolder($path),
@@ -127,7 +124,16 @@
   <header>
     <button class="open-btn" on:click={open} disabled={loading}>{$dict.openBtn}</button>
     {#if $summary}
-      <b class="file" title={$path}>{$path ? $path.split(/[\\/]/).pop() : $dict.sample}</b>
+      {#if $example}
+        <label class="pick">
+          {$dict.example}
+          <select value={$example} disabled={loading} on:change={(e) => openExample(e.currentTarget.value)}>
+            {#each EXAMPLES as id}<option value={id}>{$dict.examples[id][0]}</option>{/each}
+          </select>
+        </label>
+      {:else}
+        <b class="file" title={$path}>{$path.split(/[\\/]/).pop()}</b>
+      {/if}
       {#if runs.length > 1}
         <label class="pick">
           {$dict.pickTest}
@@ -168,7 +174,7 @@
     <div class="body">
       <div class="left">
         <ViewTabs view={$picture} />
-        {#if $picture === 'sequence' || $picture === 'critical' || $picture === 'ring'}<GroupBar />{/if}
+        {#if $picture !== 'metro'}<GroupBar />{/if}
         <div class="picture" data-tour="picture">
           {#if $picture === 'sequence'}
             {#if $guide === 'inline'}
@@ -185,24 +191,11 @@
               <div class="strip"><b>{$dict.crStripT}</b>&nbsp;·&nbsp;{$dict.crStripD}</div>
             {/if}
             <div class="fill"><CriticalCanvas /></div>
-          {:else if $picture === 'ring'}
+          {:else}
             {#if $guide === 'inline'}
               <div class="strip"><b>{$dict.rgStripT}</b>&nbsp;·&nbsp;{$dict.rgStripD}</div>
             {/if}
             <div class="fill"><RingCanvas /></div>
-          {:else}
-            <section class="timeline">
-              {#if $guide === 'inline'}
-                <div class="strip sticky"><b>{$dict.tlStripT}</b>&nbsp;·&nbsp;{$dict.tlStripD}</div>
-              {/if}
-              <TimelineCanvas />
-            </section>
-            <section class="graph">
-              {#if $guide === 'inline'}
-                <div class="strip"><b>{$dict.grStripT}</b>&nbsp;·&nbsp;{$dict.grStripD}</div>
-              {/if}
-              <GraphCanvas />
-            </section>
           {/if}
           {#if calloutsOpen}
             <CalloutChip n={1} {...note(0)} pos="top:10px; left:14px" />
@@ -229,7 +222,7 @@
     {/if}
     <Transport />
   {:else}
-    <EmptyState loading={loading} on:sample={openSample} on:open={open} />
+    <EmptyState {loading} on:example={(e) => openExample(e.detail)} on:open={open} />
   {/if}
   {#if $summary}<Legend view={$picture} />{/if}
   {#if tourOpen}
@@ -261,9 +254,6 @@
   .side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); }
   .fill { position: relative; flex: 1; min-height: 0; }
   .picture { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-  .timeline { flex: 0 0 42%; overflow: auto; border-bottom: 1px solid var(--border); position: relative; }
-  .graph { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-  .graph :global(.graph-wrap) { flex: 1; min-height: 0; }
   .header-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
   .round { background: transparent; color: var(--muted); border: 1px solid var(--border); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; font-size: 13px; line-height: 1; }
   .banner { display: flex; align-items: center; gap: 10px; padding: 7px 14px; background: var(--bannerbg); border-bottom: 1px solid var(--bannerbd); font-size: 12.5px; }
@@ -272,7 +262,6 @@
   .banner-btn { margin-left: auto; background: var(--accent); border: 0; color: #ffffff; border-radius: 6px; padding: 4px 12px; cursor: pointer; font-size: 12px; }
   .strip { padding: 4px 14px; background: var(--panel2); border-bottom: 1px solid var(--border); font-size: 10.5px; letter-spacing: 0.6px; color: var(--muted); }
   .strip b { color: var(--text); font-weight: 600; }
-  .sticky { position: sticky; top: 0; z-index: 5; }
   .above { border-top: 1px solid var(--border); border-bottom: 0; }
   @media (max-width: 900px) {
     header { flex-wrap: wrap; }

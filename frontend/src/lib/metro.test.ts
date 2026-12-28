@@ -399,7 +399,7 @@ describe('the names of places', () => {
 
 describe('with a trace of nothing', () => {
   it('is an empty map', () => {
-    const { metro: m } = build({ startTime: 0, endTime: 0, goroutines: [], edges: [] })
+    const { metro: m } = build({ startTime: 0, endTime: 0, goroutines: [] })
     expect(names(m)).toEqual(['queue', 'cpu'])
     expect(crowds(m, 0)).toEqual([0, 0])
     expect(layoutMetro(m, { width: 800, height: 400 }, 100, 0).x(1)).toBe(780)

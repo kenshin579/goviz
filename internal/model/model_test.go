@@ -7,7 +7,7 @@ import (
 
 func TestTaskJSON(t *testing.T) {
 	sum := TraceSummary{
-		Tasks: []Task{{ID: 5, Parent: 1, Name: "request", Start: 10, End: 90}},
+		Tasks:      []Task{{ID: 5, Parent: 1, Name: "request", Start: 10, End: 90}},
 		Goroutines: []Goroutine{{ID: 1, Regions: []Region{{Name: "r", Task: 5}}}},
 		Logs:       []Log{{Time: 20, GoID: 1, Category: "c", Message: "m", Task: 5}},
 	}
@@ -69,7 +69,6 @@ func TestTraceSummaryJSONRoundTrip(t *testing.T) {
 			EndedAt:   90,
 			Intervals: []Interval{{Start: 10, End: 50, State: StateBlocked, BlockReason: "chan receive"}},
 		}},
-		Edges: []CausalEdge{{From: 2, To: 1, Time: 50, Category: CategoryChannel}},
 	}
 	b, err := json.Marshal(in)
 	if err != nil {
@@ -81,8 +80,5 @@ func TestTraceSummaryJSONRoundTrip(t *testing.T) {
 	}
 	if out.Goroutines[0].Intervals[0].BlockReason != "chan receive" {
 		t.Fatalf("round trip lost BlockReason: %+v", out)
-	}
-	if out.Edges[0].Category != CategoryChannel {
-		t.Fatalf("round trip lost Category: %+v", out)
 	}
 }

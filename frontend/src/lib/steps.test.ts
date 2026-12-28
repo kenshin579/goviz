@@ -3,7 +3,7 @@ import { makeTrack, positionAt, stepAt, timeAt } from './steps'
 import { goroutine, handoff } from './testTrace'
 import type { Op, TraceEvent, TraceSummary } from './types'
 
-const run = (events: TraceEvent[], ids = [1, 2]): TraceSummary => ({ startTime: 0, endTime: 100, goroutines: ids.map((id) => goroutine(id)), edges: [], events })
+const run = (events: TraceEvent[], ids = [1, 2]): TraceSummary => ({ startTime: 0, endTime: 100, goroutines: ids.map((id) => goroutine(id)), events })
 const kinds = (sum: TraceSummary) => makeTrack(sum).steps.map((s) => s.event && `${s.event.kind} ${s.event.goId}`)
 
 describe('makeTrack', () => {
@@ -104,7 +104,7 @@ describe('makeTrack', () => {
   })
 
   it('takes a run without events', () => {
-    const t = makeTrack({ startTime: 5, endTime: 9, goroutines: [], edges: [] })
+    const t = makeTrack({ startTime: 5, endTime: 9, goroutines: [] })
     expect(t.steps).toHaveLength(1)
     expect(timeAt(t, 0.5)).toBe(7)
   })

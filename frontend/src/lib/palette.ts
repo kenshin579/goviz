@@ -1,5 +1,5 @@
-// Theme/colorblind-aware color palette for both canvases, the legend, and the
-// empty-state preview cards. Pure: components subscribe to a derived store that
+// Theme/colorblind-aware color palette for the canvases, the legend, and the
+// start screen. Pure: components subscribe to a derived store that
 // calls makePalette (stores/prefs.ts).
 import type { IntervalState } from './format'
 import type { EdgeCategory } from './types'
@@ -13,14 +13,14 @@ export interface Palette {
   category: Record<EdgeCategory, string>
   categoryText: Record<EdgeCategory, string> // the same as readable text
   lines: string[] // of goroutines on the metro map, see lineColor.ts. Any two can be told apart, also by the color-blind
-  dim: string // node not alive / inactive edge
-  ring: string // selection ring / super-node outline
-  ghost: number // focus-mode alpha for non-chain elements
-  accent: string // playhead / primary buttons
+  dim: string // lines that separate
+  ring: string // what has to stand out, in no color of its own
+  ghost: number // alpha of what has nothing to do with the selection
+  accent: string // now, and the main button
   canvasBg: string
-  text: string // lane & node labels
+  text: string
   muted: string // less important text and thin lines
-  headerBand: string // timeline group-header background
+  headerBand: string // the disc of the 3D view
 }
 
 export function makePalette(theme: Theme, colorblind: boolean): Palette {

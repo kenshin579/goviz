@@ -78,3 +78,16 @@ func TestOpenTraceNotATraceErrors(t *testing.T) {
 		t.Fatalf("unfriendly not-a-trace error: %q", err.Error())
 	}
 }
+
+func TestLoadExample(t *testing.T) {
+	opened, err := NewApp().LoadExample("pool")
+	if err != nil {
+		t.Fatalf("LoadExample: %v", err)
+	}
+	if opened.Path != "" || opened.Example != "pool" || len(opened.Summary.Runs) != 1 {
+		t.Fatalf("path %q, example %q, runs %+v", opened.Path, opened.Example, opened.Summary.Runs)
+	}
+	if _, err := NewApp().LoadExample("nothing"); err == nil || err.Error() != "Couldn't open that example." {
+		t.Fatalf("unfriendly error for an unknown example: %v", err)
+	}
+}

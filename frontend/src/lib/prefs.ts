@@ -5,7 +5,7 @@ import type { Pace } from './playback'
 export type Lang = 'en' | 'ko'
 export type Theme = 'dark' | 'light'
 export type GuideVariant = 'tour' | 'callouts' | 'inline'
-export const VIEWS = ['sequence', 'metro', 'critical', 'ring', 'timeline'] as const
+export const VIEWS = ['sequence', 'metro', 'critical', 'ring'] as const
 export type ViewKind = (typeof VIEWS)[number]
 
 export interface Prefs {
@@ -15,7 +15,6 @@ export interface Prefs {
   picture: ViewKind // which one to show beside the code
   loop: boolean
   pace: Pace
-  labels: boolean | null // null = no choice made, see effectiveLabels
   cb: boolean // colorblind-friendly palette
   sys: boolean // show goroutines of the runtime and of libraries
   onboarded: boolean // first-run guide already shown
@@ -28,13 +27,12 @@ export const KEYS = {
   picture: 'goviz.picture',
   loop: 'goviz.loop',
   pace: 'goviz.pace',
-  labels: 'goviz.labels',
   cb: 'goviz.cb',
   sys: 'goviz.sys',
   onboarded: 'goviz.onboarded',
 } as const
 
-export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
 
 export type PrefKey = (typeof KEYS)[keyof typeof KEYS]
 
@@ -55,7 +53,6 @@ export function loadPrefs(storage: StorageLike | null, navLang?: string): Prefs 
   const theme = get(KEYS.theme)
   const guide = get(KEYS.guide)
   const picture = get(KEYS.picture)
-  const labels = get(KEYS.labels)
   return {
     lang: lang === 'en' || lang === 'ko' ? lang : detectLang(navLang),
     theme: theme === 'light' ? 'light' : 'dark',
@@ -63,33 +60,17 @@ export function loadPrefs(storage: StorageLike | null, navLang?: string): Prefs 
     picture: VIEWS.find((v) => v === picture) ?? VIEWS[0],
     loop: bool(KEYS.loop),
     pace: get(KEYS.pace) === 'time' ? 'time' : 'event',
-    labels: labels === null ? null : labels === 'true',
     cb: bool(KEYS.cb),
     sys: bool(KEYS.sys),
     onboarded: bool(KEYS.onboarded),
   }
 }
 
-// Best-effort persist; null means "no explicit choice" and removes any stored
-// value so loadPrefs falls back to the default on the next start.
-export function savePref(storage: StorageLike | null, key: PrefKey, value: string | boolean | null): void {
-  if (!storage) return
+// Best-effort persist.
+export function savePref(storage: StorageLike | null, key: PrefKey, value: string | boolean): void {
   try {
-    if (value === null) {
-      storage.removeItem(key)
-    } else {
-      storage.setItem(key, String(value))
-    }
+    storage?.setItem(key, String(value))
   } catch {
     // storage unavailable (private mode etc.) — prefs just won't survive restarts
   }
-}
-
-// A graph with no more nodes than this has room for their names.
-export const FEW_NODES = 20
-
-// effectiveLabels is whether the graph shows names: always when there are few nodes, else
-// as chosen. Without a choice the guide style with hints does.
-export function effectiveLabels(labels: boolean | null, guide: GuideVariant, nodes = Infinity): boolean {
-  return nodes <= FEW_NODES || (labels ?? guide === 'inline')
 }

@@ -30,7 +30,7 @@ afterEach(() => {
 function setup(calm = false) {
   const pace = writable<Pace>('event')
   const store = createTraceStore({ loop: () => false, pace: () => get(pace) })
-  store.load({ path: '', summary: handoff() })
+  store.load({ path: '', example: '', summary: handoff() })
   const line = createLine(store, pace, calm)
   const seen: number[] = []
   const leave = line.subscribe((v) => seen.push(v))
@@ -70,12 +70,12 @@ describe('the line for now', () => {
     expect(frames.size).toBe(0)
     store.nudge(1)
     expect(get(line)).toBeCloseTo(1.8)
-    store.load({ path: '', summary: handoff() })
+    store.load({ path: '', example: '', summary: handoff() })
     expect(get(line)).toBe(0)
     const long = handoff()
     long.events = [...long.events!, ...Array.from({ length: 30 }, (_, i) => ({ time: 181 + i / 10, kind: 'yield' as const, goId: 1, state: 'runnable' as const }))]
     pace.set('event')
-    store.load({ path: '', summary: long })
+    store.load({ path: '', example: '', summary: long })
     store.nudge(20)
     expect(get(line)).toBe(20.5)
   })

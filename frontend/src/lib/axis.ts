@@ -10,9 +10,12 @@ export type Axis = (position: number) => number
 const timeSpan = (track: Track) => track.end - track.steps[0].time
 
 export function axisOf(track: Track, pace: Pace): Axis {
-  const span = timeSpan(track)
-  return pace === 'event' || span <= 0 ? (p) => p : (p) => ((timeAt(track, p) - track.steps[0].time) / span) * track.steps.length
+  if (pace === 'event' || timeSpan(track) <= 0) return (p) => p
+  return (p) => alongAt(track, timeAt(track, p))
 }
+
+// alongAt is where a time is on the axis, when that goes by time.
+export const alongAt = (track: Track, time: number) => ((time - track.steps[0].time) / (timeSpan(track) || 1)) * track.steps.length
 
 // positionOn is the inverse. By event it only stops at events.
 export function positionOn(track: Track, pace: Pace, along: number): number {

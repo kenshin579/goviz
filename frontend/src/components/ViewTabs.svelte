@@ -21,22 +21,20 @@
       <b>{$dict.views[v][0]}</b><span>{$dict.views[v][1]}</span>
     </button>
   {/each}
-  {#if view !== 'timeline'}
-    <label>
-      {$dict.focus}
-      <select value={$selected} on:change={(e) => traceStore.select(e.currentTarget.value)}>
-        <option value="">{$dict.everyone}</option>
-        <optgroup label={$dict.goroutines}>
-          {#each lanes.filter((l) => l.goroutine) as l (l.key)}<option value={l.key}>{l.text}</option>{/each}
+  <label>
+    {$dict.focus}
+    <select value={$selected} on:change={(e) => traceStore.select(e.currentTarget.value)}>
+      <option value="">{$dict.everyone}</option>
+      <optgroup label={$dict.goroutines}>
+        {#each lanes.filter((l) => l.goroutine) as l (l.key)}<option value={l.key}>{l.text}</option>{/each}
+      </optgroup>
+      {#if lanes.some((l) => !l.goroutine)}
+        <optgroup label={$dict.channels}>
+          {#each lanes.filter((l) => !l.goroutine) as l (l.key)}<option value={l.key}>{l.text}</option>{/each}
         </optgroup>
-        {#if lanes.some((l) => !l.goroutine)}
-          <optgroup label={$dict.channels}>
-            {#each lanes.filter((l) => !l.goroutine) as l (l.key)}<option value={l.key}>{l.text}</option>{/each}
-          </optgroup>
-        {/if}
-      </select>
-    </label>
-  {/if}
+      {/if}
+    </select>
+  </label>
 </div>
 
 <style>

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { TOUR_TARGETS } from './guide'
-import { t, withColorWords } from './i18n'
+import { t } from './i18n'
 import { VIEWS } from './prefs'
 
 describe('t', () => {
@@ -28,15 +28,5 @@ describe('t', () => {
   it('info interpolates counts and duration', () => {
     expect(t('en').info(8, 1234, '12.4ms')).toBe('8 goroutines · 1,234 events · 12.4ms')
     expect(t('ko').info(8, 1234, '12.4ms')).toBe('고루틴 8 · 사건 1,234 · 12.4ms')
-  })
-})
-
-describe('withColorWords', () => {
-  it('substitutes {run}/{blk} using the standard color words', () => {
-    expect(withColorWords('{run} running, {blk} blocked', t('en'), false)).toBe('green running, red blocked')
-    expect(withColorWords('{run} 실행, {blk} 차단', t('ko'), false)).toBe('초록 실행, 빨강 차단')
-  })
-  it('uses colorblind words when cb is on', () => {
-    expect(withColorWords('{run}/{blk}', t('en'), true)).toBe('blue/orange')
   })
 })

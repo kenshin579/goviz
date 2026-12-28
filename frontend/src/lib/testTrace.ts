@@ -42,7 +42,6 @@ export function handoff(): TraceSummary {
       goroutine(1, { name: 'main.main', label: 'main', createdAt: 100, endedAt: 180 }),
       goroutine(2, { name: 'main.send', label: 'send', createdAt: 110, endedAt: 150 }),
     ],
-    edges: [{ from: 2, to: 1, time: 140, category: 'channel' }],
     events,
     objects: [
       { kind: 'channel', name: '' },
@@ -82,5 +81,5 @@ export function play(n: number, ...script: string[]): TraceSummary {
     return { ...e, state: 'blocked', ...waits.get(goId) }
   })
   const goroutines = Array.from({ length: n }, (_, i) => goroutine(i + 1, { label: i ? 'w' : 'main', nth: i }))
-  return { startTime: 0, endTime: time + 10, goroutines, edges: [], events, objects, runs: [] }
+  return { startTime: 0, endTime: time + 10, goroutines, events, objects, runs: [] }
 }

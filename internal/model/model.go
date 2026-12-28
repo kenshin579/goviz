@@ -215,33 +215,13 @@ type SourceFile struct {
 	Changed bool `json:"changed,omitempty"`
 }
 
-// EdgeCategory is the inferred synchronization mechanism behind a causal edge.
-type EdgeCategory string
-
-const (
-	CategoryChannel EdgeCategory = "channel"
-	CategoryMutex   EdgeCategory = "mutex"
-	CategoryOther   EdgeCategory = "other"
-)
-
-// CausalEdge records that goroutine From unblocked goroutine To at Time.
-// The trace does not expose channel identities or transferred values, so
-// Category is inferred from To's block reason and is best-effort.
-type CausalEdge struct {
-	From     int64        `json:"from"`
-	To       int64        `json:"to"`
-	Time     Time         `json:"time"`
-	Category EdgeCategory `json:"category"`
-}
-
 // TraceSummary is the complete rendering-ready result of parsing a trace.
 type TraceSummary struct {
-	StartTime  Time         `json:"startTime"`
-	EndTime    Time         `json:"endTime"`
-	Goroutines []Goroutine  `json:"goroutines"`
-	Edges      []CausalEdge `json:"edges"`
-	Logs       []Log        `json:"logs,omitempty"`
-	Tasks      []Task       `json:"tasks,omitempty"`
+	StartTime  Time        `json:"startTime"`
+	EndTime    Time        `json:"endTime"`
+	Goroutines []Goroutine `json:"goroutines"`
+	Logs       []Log       `json:"logs,omitempty"`
+	Tasks      []Task      `json:"tasks,omitempty"`
 	// Procs is how many processors the program could use at most (GOMAXPROCS).
 	Procs  int     `json:"procs"`
 	Events []Event `json:"events"`

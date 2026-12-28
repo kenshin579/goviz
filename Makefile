@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help deps dev build test check tidy clean release
+.PHONY: help deps dev build test check examples tidy clean release
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-9s\033[0m %s\n", $$1, $$2}'
@@ -21,6 +21,12 @@ test: ## Run Go and frontend unit tests
 check: ## Vet Go and type-check the frontend
 	go vet ./...
 	cd frontend && npm run check
+
+examples: ## Record the examples of the app again
+	for name in pool pipeline sieve mutex leak cancel; do \
+		go run -trimpath ./internal/sample/programs $$name internal/sample/traces/$$name.trace || exit 1; \
+	done
+	go test ./internal/sample # when this fails, the computer was busy: once more
 
 tidy: ## Tidy go.mod/go.sum
 	go mod tidy

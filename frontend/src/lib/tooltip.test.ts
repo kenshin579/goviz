@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { crowdTooltip, intervalTooltip, markTooltip, nodeTooltip, edgeTooltip, spanTooltip } from './tooltip'
+import { crowdTooltip, intervalTooltip, logTooltip, markTooltip, spanTooltip, stretchTooltip } from './tooltip'
 import { t } from './i18n'
 const EN = t('en')
 const KO = t('ko')
@@ -64,43 +64,21 @@ describe('markTooltip', () => {
   })
 })
 
-describe('nodeTooltip', () => {
-  it('falls back to the localized not-alive text', () => {
-    expect(nodeTooltip('g7', null, EN)).toBe('g7\nnot alive')
-    expect(nodeTooltip('g7', 'running', KO)).toBe('g7\n실행 중')
-  })
-})
-
-describe('edgeTooltip', () => {
-  it('labels the category and marks it inferred, localized', () => {
-    expect(edgeTooltip('channel', [], 'producer', 'consumer', EN)).toBe('producer → consumer\nchannel (inferred)')
-    expect(edgeTooltip('mutex', [], 'a', 'b', KO)).toBe('a → b\n뮤텍스 (추정)')
-  })
-  it('names the objects instead when they are known, and not too many', () => {
-    const ch = (name: string) => ({ kind: 'channel', name }) as const
-    expect(edgeTooltip('mutex', [ch('jobs'), { kind: 'waitgroup', name: 'wg' }], 'a', 'b', EN)).toBe(
-      'a → b\nchannel jobs, WaitGroup wg (inferred)',
-    )
-    expect(edgeTooltip('channel', ['a', 'b', 'c', 'd'].map(ch), 'x', 'y', KO)).toBe('x → y\n채널 a, 채널 b, 채널 c, … (추정)')
-  })
-})
-
-import { regionTooltip, logTooltip, taskTooltip } from './tooltip'
-
-describe('regionTooltip', () => {
-  it('shows the region name and its duration in ms', () => {
-    expect(regionTooltip('db-query', 1_000_000, 4_000_000)).toBe('db-query\n3.000 ms')
+describe('stretchTooltip', () => {
+  it('says how long it took, and for which task', () => {
+    expect(stretchTooltip('db-query', 1_539_000, 'region')).toBe('db-query\n1,539µs')
+    expect(stretchTooltip('', 12_400_000, 'region', 'task request')).toBe('region\ntask request · 12.4ms')
   })
 })
 
 describe('logTooltip', () => {
-  it('shows category then message', () => {
-    expect(logTooltip('cache', 'miss')).toBe('cache\nmiss')
+  it('says what was logged, also without a category', () => {
+    expect(logTooltip([{ category: 'cache', message: 'miss' }, { category: '', message: 'two\nlines' }])).toBe('cache: miss\ntwo lines')
   })
-})
-
-describe('taskTooltip', () => {
-  it('shows the task name and duration in ms', () => {
-    expect(taskTooltip('request', 0, 2_000_000)).toBe('request\n2.000 ms')
+  it('does not get too long', () => {
+    const lines = logTooltip(Array.from({ length: 1003 }, () => ({ category: 'c', message: 'x'.repeat(500) }))).split('\n')
+    expect(lines).toHaveLength(4)
+    expect(lines[0].length).toBeLessThan(90)
+    expect(lines[3]).toBe('+1,000')
   })
 })

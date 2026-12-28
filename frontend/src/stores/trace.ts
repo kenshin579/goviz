@@ -1,7 +1,7 @@
 import { writable, derived, get, type Readable } from 'svelte/store'
 import type { Goroutine, OpenedTrace, TraceSummary } from '../lib/types'
 import { runView } from '../lib/view'
-import { makeTrack, positionAt, stepAt, timeAt, type Track } from '../lib/steps'
+import { makeTrack, stepAt, type Track } from '../lib/steps'
 import { codeModel, type CodeModel } from '../lib/code'
 import { makeCritical, type Critical } from '../lib/critical'
 import { bigGroups, stillClosed } from '../lib/grouping'
@@ -16,7 +16,8 @@ const SEED_FRAME_MS = 16
 
 export interface TraceStore {
   summary: Readable<TraceSummary | null> // the whole trace
-  path: Readable<string> // the file it is from, "" for the sample
+  path: Readable<string> // the file it is from
+  example: Readable<string> // or which example it is, one of lib/examples.ts
   runIndex: Readable<number>
   view: Readable<TraceSummary | null> // the part of it that is shown, see lib/view.ts
   track: Readable<Track | null>
@@ -24,19 +25,15 @@ export interface TraceStore {
   sequence: Readable<Sequence | null>
   metro: Readable<Metro | null> // the same as a map
   critical: Readable<Critical | null> // and why it took that long
-  position: Readable<number> // on the track. The playhead and the step follow from it
-  playhead: Readable<number>
+  position: Readable<number> // on the track. The step follows from it
   step: Readable<number>
   playing: Readable<boolean>
   speed: Readable<number>
   showSystem: Readable<boolean>
   selected: Readable<string> // the key of a lane, see lib/lanes.ts, "" for none
-  selectedId: Readable<number | null> // when it is a goroutine
-  collapsedGroups: Readable<Set<string>> // by key, see lib/grouping.ts
   load(o: OpenedTrace): void
   refresh(o: OpenedTrace): void
   setRun(index: number): void
-  setPlayhead(t: number): void
   seek(position: number): void
   nudge(steps: number): void
   play(): void
@@ -45,10 +42,9 @@ export interface TraceStore {
   setSpeed(n: number): void
   setShowSystem(v: boolean): void
   advance(dtMs: number): void
-  setSelected(id: number | null): void
-  toggleSelected(id: number): void
   select(key: string): void
-  toggleGroup(key: string): void
+  toggleSelected(goId: number): void
+  toggleGroup(key: string): void // see lib/grouping.ts
 }
 
 export interface PlaybackPrefs {
@@ -92,6 +88,7 @@ function part<S, T>(store: Readable<S>, of: (all: S) => T): Readable<T> {
 interface State {
   summary: TraceSummary | null
   path: string
+  example: string
   index: number
   showSystem: boolean
   selected: string
@@ -102,14 +99,14 @@ interface State {
 // and what is selected. Playback is driven by requestAnimationFrame, but the per-frame
 // step (advance) is a plain method so it can be unit-tested without a real animation frame.
 export function createTraceStore(how: PlaybackPrefs = { loop: () => false, pace: () => 'event' }): TraceStore {
-  const state = writable<State>({ summary: null, path: '', index: 0, showSystem: false, selected: '', toggled: new Set() })
+  const state = writable<State>({ summary: null, path: '', example: '', index: 0, showSystem: false, selected: '', toggled: new Set() })
   const change = (next: Partial<State>) => state.update((s) => ({ ...s, ...next }))
   const summary = part(state, (s) => s.summary)
   const path = part(state, (s) => s.path)
+  const example = part(state, (s) => s.example)
   const runIndex = part(state, (s) => s.index)
   const showSystem = part(state, (s) => s.showSystem)
   const selected = part(state, (s) => s.selected)
-  const selectedId = part(selected, goroutineOf)
   const position = writable(0)
   const playing = writable(false)
   const speed = writable(1)
@@ -135,12 +132,10 @@ export function createTraceStore(how: PlaybackPrefs = { loop: () => false, pace:
   const [codeOf, metroOf, criticalOf] = [latest(codeModel), latest(makeMetro), latest(makeCritical)]
   const view = part(shown, (s) => s && s.view)
   const track = part(shown, (s) => s && s.track)
-  const collapsedGroups = part(shown, (s) => (s ? s.closed : NONE))
   const sequence = part(shown, (s) => s && s.sequence)
   const code = part(shown, (s) => s && codeOf(s.run, s.track))
   const metro = part(shown, (s) => s && metroOf(s.run, s.view, s.track, s.sequence))
   const critical = part(shown, (s) => s && criticalOf(s.summary, s.run, s.view, s.track, s.sequence))
-  const playhead = derived([track, position], ([t, p]) => (t ? timeAt(t, p) : 0))
   const step = derived([track, position], ([t, p]) => (t ? stepAt(t, p) : 0))
 
   // Read many times a second, so it is kept here instead of computed by get.
@@ -178,6 +173,7 @@ export function createTraceStore(how: PlaybackPrefs = { loop: () => false, pace:
   const api: TraceStore = {
     summary,
     path,
+    example,
     runIndex,
     view,
     track,
@@ -186,31 +182,25 @@ export function createTraceStore(how: PlaybackPrefs = { loop: () => false, pace:
     metro,
     critical,
     position,
-    playhead,
     step,
     playing,
     speed,
     showSystem,
     selected,
-    selectedId,
-    collapsedGroups,
     load(o) {
-      show({ summary: o.summary, path: o.path, index: 0 })
+      show({ summary: o.summary, path: o.path, example: o.example, index: 0 })
     },
     // refresh takes the same trace again, read with more source code. Everything stays
     // where it is, but goroutines may have other names now.
     refresh(o) {
       const before = get(view)?.goroutines ?? []
-      const closed = get(collapsedGroups)
+      const closed = get(shown)?.closed ?? NONE
       const after = viewOf(o.summary, get(state)).goroutines
       change({ summary: o.summary, toggled: closedNow(after, stillClosed(closed, before, after)) })
       dropSelected() // a channel may have a name now that it did not have before
     },
     setRun(index) {
       show({ index })
-    },
-    setPlayhead(t) {
-      if (current) position.set(positionAt(current, t))
     },
     seek(p) {
       if (!current) return
@@ -243,14 +233,11 @@ export function createTraceStore(how: PlaybackPrefs = { loop: () => false, pace:
     setShowSystem(v) {
       change({ showSystem: v })
     },
-    setSelected(id) {
-      change({ selected: id === null ? '' : laneKey(id) })
-    },
-    toggleSelected(id) {
-      change({ selected: get(selected) === laneKey(id) ? '' : laneKey(id) })
-    },
     select(key) {
       change({ selected: key })
+    },
+    toggleSelected(goId) {
+      change({ selected: get(selected) === laneKey(goId) ? '' : laneKey(goId) })
     },
     toggleGroup(key) {
       change({ toggled: apart(get(state).toggled, new Set([key])) })

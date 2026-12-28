@@ -1,11 +1,11 @@
-// UI copy for en/ko, ported verbatim from the design mockup
-// (docs/design/UI 사용성 개선 제안/GoViz Onboarding.dc.html, `copy` object).
-// Pure: components read a derived dict store from stores/prefs.ts.
+// Everything the app says, in both languages. Pure: components read a derived dict store from
+// stores/prefs.ts.
 import type { IntervalState } from './format'
 import type { EdgeCategory, ObjectKind } from './types'
 import type { Lang, ViewKind } from './prefs'
 import type { Mark } from './code'
 import type { Why } from './critical'
+import type { ExampleId } from './examples'
 
 export interface TourStep {
   title: string
@@ -14,7 +14,6 @@ export interface TourStep {
 
 export interface Dict {
   openBtn: string
-  openBtn2: string
   speed: string
   sys: string
   helpTip: string
@@ -28,12 +27,10 @@ export interface Dict {
   guideCall: string
   guideHints: string
   loopL: string
-  labelsL: string
   cbL: string
-  cwStd: { run: string; blk: string }
-  cwCb: { run: string; blk: string }
   info: (goroutines: number, events: number, time: string) => string
-  sample: string
+  example: string
+  examples: Record<ExampleId, [name: string, what: string]>
   pickTest: string
   otherCode: string // a run that is no test
   prevEvent: string
@@ -90,6 +87,8 @@ export interface Dict {
   offPath: (n: number) => string
   walkFrom: string
   criticalHow: string
+  annotations: Record<'task' | 'region' | 'log', string> // what a program writes into its own trace
+  moreTasks: (n: number) => string
   ringHow: string
   fold: (funcs: number, lines: number) => string
   jump: (n: number) => string
@@ -112,9 +111,12 @@ export interface Dict {
   card4Desc: string
   card5Title: string
   card5Desc: string
-  sampleBtn: string
-  noTracePre: string
-  noTracePost: string
+  tryIt: string
+  own: string // to look at one's own program
+  ownTest: string
+  ownServer: string
+  copy: string
+  copied: string
   firstTime: string
   bannerDesc: string
   gotIt: string
@@ -126,10 +128,6 @@ export interface Dict {
   crStripD: string
   rgStripT: string
   rgStripD: string
-  tlStripT: string
-  tlStripD: string
-  grStripT: string
-  grStripD: string
   codeStripT: string
   codeStripD: string
   barStripT: string
@@ -141,7 +139,6 @@ export interface Dict {
   cats: Record<EdgeCategory, string>
   inferred: string
   objects: Record<ObjectKind, (name: string) => string>
-  legFocusHint: string
   stepLabel: string
   skip: string
   back: string
@@ -152,7 +149,6 @@ export interface Dict {
 
 const en: Dict = {
   openBtn: 'Open trace…',
-  openBtn2: 'Open trace… (.out)',
   speed: 'Speed',
   sys: 'Show runtime and library goroutines',
   helpTip: 'How to read this view',
@@ -166,12 +162,13 @@ const en: Dict = {
   guideCall: 'Callouts',
   guideHints: 'Hints',
   loopL: 'Loop playback',
-  labelsL: 'Show names in large graphs too',
   cbL: 'Colorblind-friendly colors',
-  cwStd: { run: 'green', blk: 'red' },
-  cwCb: { run: 'blue', blk: 'orange' },
   info: (g, e, time) => `${g.toLocaleString('en-US')} goroutine${g === 1 ? '' : 's'} · ${e.toLocaleString('en-US')} event${e === 1 ? '' : 's'} · ${time}`,
-  sample: 'Sample',
+  example: 'Example',
+  examples: {
+    pool: ['Worker pool', 'three share the work'], pipeline: ['Pipeline', 'the slow stage stalls the rest'], sieve: ['Prime sieve', 'goroutines keep growing'],
+    mutex: ['Lock contention', 'they end up in single file'], leak: ['Goroutine leak', 'six never finish'], cancel: ['Context cancel', 'select is released'],
+  },
   pickTest: 'Test',
   otherCode: 'Outside the tests',
   prevEvent: 'Back',
@@ -194,7 +191,7 @@ const en: Dict = {
   },
   views: {
     sequence: ['Sequence', 'Who woke whom'], metro: ['Metro map', 'Where they queue'], critical: ['Critical path', 'Why it took this long'],
-    ring: ['3D', 'The whole shape'], timeline: ['Timeline & graph', 'One row per goroutine'],
+    ring: ['3D', 'The whole shape'],
   },
   focus: 'Focus',
   everyone: 'Everything',
@@ -245,6 +242,8 @@ const en: Dict = {
   offPath: (n) => `${n} not on the path`,
   walkFrom: 'end of the path',
   criticalHow: 'The solid path is what took the time. To be faster, it has to get shorter.',
+  annotations: { task: 'task', region: 'region', log: 'log' },
+  moreTasks: (n) => `There is no room for ${n.toLocaleString('en-US')} more at the same time`,
   ringHow: 'Every pillar is a goroutine and time runs down. The disc is now. Drag to turn it.',
   fold: (funcs, lines) => (funcs ? `${funcs} function${funcs === 1 ? '' : 's'} without events` : `${lines} lines`),
   jump: (n) => `Go to the next event of this line (${n} in all)`,
@@ -268,9 +267,12 @@ const en: Dict = {
   card4Desc: 'Every goroutine is a pillar and time runs down. Turn it to see the shape of the whole program, or to show it to someone.',
   card5Title: '⑤ Source code',
   card5Desc: 'The line that woke and the line that was waiting light up together, with a note on who waits where.',
-  sampleBtn: '▶  Explore a sample trace',
-  noTracePre: 'No trace yet? Create one with',
-  noTracePost: 'and open it here.',
+  tryIt: 'Start with an example',
+  own: 'Record your own program',
+  ownTest: 'Tests, one package at a time',
+  ownServer: 'A running server, for one second (needs net/http/pprof)',
+  copy: 'Copy',
+  copied: 'Copied',
   firstTime: 'First time?',
   bannerDesc: 'The numbered notes below explain each area. You can hover anything for details, any time.',
   gotIt: 'Got it — play the trace',
@@ -282,10 +284,6 @@ const en: Dict = {
   crStripD: 'always in real time · arrows go from who woke to who was woken · click one to go to that event · click a name to focus on it · drag to scrub · scroll to step',
   rgStripT: '3D',
   rgStripD: 'time runs down · the disc is now · drag to turn it · click a pillar to focus on it · click an arrow to go to that event · scroll to step',
-  tlStripT: 'TIMELINE',
-  tlStripD: 'one lane per goroutine · hover a bar to see why it blocked · drag to scrub',
-  grStripT: 'LIVE GRAPH',
-  grStripD: 'circles = goroutines at the playhead · edges light up when one wakes another · click a circle to focus its chain',
   codeStripT: 'SOURCE CODE',
   codeStripD: 'the lines of the current event light up · click a line to go to its next event',
   barStripT: 'PLAYBACK',
@@ -303,7 +301,6 @@ const en: Dict = {
     cond: (name) => `Cond ${name}`,
     library: (name) => `inside ${name}`,
   },
-  legFocusHint: 'click a goroutine to focus its causal chain',
   stepLabel: 'STEP {n} OF {total}',
   skip: 'Skip',
   back: 'Back',
@@ -312,7 +309,7 @@ const en: Dict = {
   tour: (view) => [
     {
       title: 'Choose a picture',
-      body: 'The same trace in five ways. Sequence is for following who woke whom, step by step. The metro map is for finding what goroutines queue for. The critical path is for finding out what to make faster. 3D is for seeing the shape of the whole, and for showing it to someone. Timeline & graph is for seeing at a glance when each goroutine worked and waited.',
+      body: 'The same trace in four ways. Sequence is for following who woke whom, step by step. The metro map is for finding what goroutines queue for. The critical path is for finding out what to make faster. 3D is for seeing the shape of the whole, and for showing it to someone.',
     },
     {
       title: 'Read the picture',
@@ -321,7 +318,6 @@ const en: Dict = {
         metro: 'Every line is a goroutine, and time runs to the right. A band is a place where it can be: on the CPU, in the queue for one, or waiting for a channel or a lock. Many lines in one band mean a queue there. A dot marks who was woken (inferred). Click a line or the name of a band to focus on it.',
         critical: 'The solid path leads through whatever took the time: from the end back to the start, always to the goroutine that woke the next one (inferred). An arrow goes from who woke to who was woken. What is faint was not on the path. The line above the picture says what the time on the path went by with. Click an arrow to go to that event, or a name to focus on it.',
         ring: 'Every pillar is a goroutine, and time runs down. The disc is now: what is above it has happened, what is below it has not. An arrow points the way a value or a signal went (inferred). Drag to turn the picture; while it plays it goes around slowly. Click a pillar to focus on it, or an arrow to go to that event. For the exact order and times, the other pictures are better.',
-        timeline: 'Each row on top is one goroutine over time: {run} running, gray runnable (waiting for a CPU), {blk} blocked. Below, every circle is a goroutine right now, and a line lights up when one wakes another (inferred). Click a circle to focus on it.',
       }[view],
     },
     {
@@ -337,7 +333,6 @@ const en: Dict = {
 
 const ko: Dict = {
   openBtn: '트레이스 열기…',
-  openBtn2: '트레이스 열기… (.out)',
   speed: '속도',
   sys: '런타임·라이브러리 고루틴 표시',
   helpTip: '이 화면 읽는 법',
@@ -351,12 +346,13 @@ const ko: Dict = {
   guideCall: '콜아웃',
   guideHints: '힌트',
   loopL: '반복 재생',
-  labelsL: '노드가 많아도 이름 표시',
   cbL: '색약 친화 색상',
-  cwStd: { run: '초록', blk: '빨강' },
-  cwCb: { run: '파랑', blk: '주황' },
   info: (g, e, time) => `고루틴 ${g.toLocaleString('en-US')} · 사건 ${e.toLocaleString('en-US')} · ${time}`,
-  sample: '샘플',
+  example: '예제',
+  examples: {
+    pool: ['워커 풀', '일을 나눠 받는 셋'], pipeline: ['파이프라인', '앞뒤를 세우는 느린 단계'], sieve: ['소수 체', '계속 늘어나는 고루틴'],
+    mutex: ['락 경쟁', '한 줄로 서게 되는 넷'], leak: ['고루틴 누수', '끝나지 않는 여섯 개'], cancel: ['context 취소', '취소로 풀려나는 select'],
+  },
   pickTest: '테스트',
   otherCode: '테스트 밖',
   prevEvent: '이전',
@@ -379,7 +375,7 @@ const ko: Dict = {
   },
   views: {
     sequence: ['시퀀스', '누가 누구를 깨웠나'], metro: ['노선도', '어디에 줄이 서나'], critical: ['되짚기', '왜 이만큼 걸렸나'],
-    ring: ['3D', '전체 모양'], timeline: ['타임라인·그래프', '고루틴마다 한 줄'],
+    ring: ['3D', '전체 모양'],
   },
   focus: '강조',
   everyone: '전체',
@@ -430,6 +426,8 @@ const ko: Dict = {
   offPath: (n) => `길 밖 ${n}개`,
   walkFrom: '되짚기 시작한 곳',
   criticalHow: '진하게 이어진 길이 걸린 시간을 정했습니다. 빨라지려면 이 길이 짧아져야 합니다.',
+  annotations: { task: '작업(task)', region: '구간(region)', log: '로그(log)' },
+  moreTasks: (n) => `같은 때의 작업 ${n.toLocaleString('en-US')}개는 자리가 없어 빠졌습니다`,
   ringHow: '기둥 하나가 고루틴이고 아래로 갈수록 나중입니다. 원판이 지금입니다. 끌면 돌아갑니다.',
   fold: (funcs, lines) => (funcs ? `사건이 없는 함수 ${funcs}개` : `${lines}줄`),
   jump: (n) => `이 줄의 다음 사건으로 (모두 ${n}번)`,
@@ -453,9 +451,12 @@ const ko: Dict = {
   card4Desc: '고루틴이 기둥 하나이고 아래로 갈수록 나중입니다. 돌려 보며 전체 모양을 보거나 남에게 보여 줍니다.',
   card5Title: '⑤ 소스 코드',
   card5Desc: '깨운 줄과 기다리던 줄이 함께 켜지고, 누가 어느 줄에서 기다리는지 옆에 표시됩니다.',
-  sampleBtn: '▶  샘플 트레이스 살펴보기',
-  noTracePre: '아직 트레이스가 없나요?',
-  noTracePost: '명령으로 만든 뒤 여기서 열어보세요.',
+  tryIt: '예제로 먼저 보기',
+  own: '내 프로그램 기록하기',
+  ownTest: '테스트는 패키지 하나씩',
+  ownServer: '돌고 있는 서버는 1초만 (net/http/pprof 필요)',
+  copy: '복사',
+  copied: '복사됨',
   firstTime: '처음이신가요?',
   bannerDesc: '번호가 붙은 메모가 각 영역을 설명합니다. 언제든 요소에 마우스를 올려 자세히 볼 수 있어요.',
   gotIt: '확인했어요 — 재생 시작',
@@ -467,10 +468,6 @@ const ko: Dict = {
   crStripD: '늘 실제 시간 · 화살표는 깨운 쪽에서 깨어난 쪽으로 · 클릭하면 그 사건으로 · 이름을 클릭하면 그것만 강조 · 드래그로 탐색 · 스크롤하면 사건 이동',
   rgStripT: '3D',
   rgStripD: '아래로 갈수록 나중 · 원판이 지금 · 끌면 돌아감 · 기둥을 클릭하면 그것만 강조 · 화살표를 클릭하면 그 사건으로 · 스크롤하면 사건 이동',
-  tlStripT: '타임라인',
-  tlStripD: '고루틴마다 한 줄 · 막대에 호버하면 차단 이유 · 드래그로 탐색',
-  grStripT: '라이브 그래프',
-  grStripD: '원 = 플레이헤드 시점의 고루틴 · 하나가 다른 하나를 깨우면 선이 켜짐 · 원을 클릭하면 체인 포커스',
   codeStripT: '소스 코드',
   codeStripD: '지금 사건의 줄이 켜짐 · 줄을 클릭하면 그 줄의 다음 사건으로',
   barStripT: '재생',
@@ -488,7 +485,6 @@ const ko: Dict = {
     cond: (name) => `Cond ${name}`,
     library: (name) => `${name} 내부`,
   },
-  legFocusHint: '고루틴을 클릭하면 인과 체인이 강조됩니다',
   stepLabel: '단계 {n} / {total}',
   skip: '건너뛰기',
   back: '이전',
@@ -497,7 +493,7 @@ const ko: Dict = {
   tour: (view) => [
     {
       title: '그림 고르기',
-      body: '같은 기록을 다섯 가지로 봅니다. 누가 누구를 깨웠는지 순서대로 따라갈 때는 시퀀스, 어디에 줄이 서는지 찾을 때는 노선도, 어디를 줄여야 빨라지는지 찾을 때는 되짚기, 전체 모양을 보거나 보여 줄 때는 3D, 고루틴마다 언제 일하고 기다렸는지 한눈에 볼 때는 타임라인·그래프입니다.',
+      body: '같은 기록을 네 가지로 봅니다. 누가 누구를 깨웠는지 순서대로 따라갈 때는 시퀀스, 어디에 줄이 서는지 찾을 때는 노선도, 어디를 줄여야 빨라지는지 찾을 때는 되짚기, 전체 모양을 보거나 보여 줄 때는 3D입니다.',
     },
     {
       title: '그림 읽기',
@@ -506,7 +502,6 @@ const ko: Dict = {
         metro: '선 하나가 고루틴이고 오른쪽으로 갈수록 나중입니다. 띠는 고루틴이 있는 곳입니다. CPU에서 실행 중이거나, 코어를 기다리거나, 채널이나 락을 기다립니다. 한 띠에 선이 많으면 그곳에 줄이 선 것입니다. 점은 깨어난 고루틴입니다(추정). 선이나 띠 이름을 누르면 그것만 강조됩니다.',
         critical: '진하게 이어진 길이 걸린 시간을 정했습니다. 끝에서부터 깨워 준 쪽으로 거슬러 간 길입니다(추정). 화살표는 깨운 쪽에서 깨어난 쪽으로 갑니다. 흐린 것은 길 밖의 일입니다. 그림 위의 줄은 길 위의 시간이 어디에 쓰였는지 나눈 것입니다. 화살표를 누르면 그 사건으로 가고, 이름을 누르면 그것만 강조됩니다.',
         ring: '기둥 하나가 고루틴이고 아래로 갈수록 나중입니다. 원판이 지금입니다. 그 위는 이미 일어난 일이고 아래는 아직 일어나지 않은 일입니다. 화살표는 값이나 신호가 간 방향입니다(추정). 끌면 돌아가고, 재생하는 동안에는 천천히 돕니다. 기둥을 누르면 그것만 강조되고, 화살표를 누르면 그 사건으로 갑니다. 정확한 순서와 시간은 다른 그림에서 읽는 편이 낫습니다.',
-        timeline: '위쪽 한 줄이 고루틴 하나입니다. {run}은 실행 중, 회색은 실행 대기(CPU 기다림), {blk}은 차단됨. 아래 원은 지금 시점의 고루틴이고, 하나가 다른 하나를 깨우면 선이 켜집니다(추정). 원을 누르면 그것만 강조됩니다.',
       }[view],
     },
     {
@@ -524,11 +519,4 @@ const DICTS: Record<Lang, Dict> = { en, ko }
 
 export function t(lang: Lang): Dict {
   return DICTS[lang] ?? en
-}
-
-// Replaces the {run}/{blk} placeholders with human color words that match the
-// active palette (standard vs colorblind).
-export function withColorWords(s: string, dict: Dict, colorblind: boolean): string {
-  const cw = colorblind ? dict.cwCb : dict.cwStd
-  return s.split('{run}').join(cw.run).split('{blk}').join(cw.blk)
 }
