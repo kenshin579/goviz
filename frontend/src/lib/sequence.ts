@@ -1,6 +1,7 @@
 import { stepsWithin, type Axis } from './axis'
+import { busiest, crowdOf, type Crowd } from './crowd'
 import { cutText, type IntervalState } from './format'
-import { laneName, makeLanes, sentBack, type Lanes } from './lanes'
+import { laneName, makeLanes, sentBack, type LaneCopy, type Lanes } from './lanes'
 import { categoryOf, waitKind } from './objects'
 import { bring } from './reveal'
 import { positionAt, type Step, type Track } from './steps'
@@ -28,16 +29,34 @@ export interface Mark {
 }
 
 export interface Sequence extends Lanes {
-  spans: Map<number, Span[]> // by lane, only for goroutines
+  of: Map<number, Span[]> // what every goroutine does, by ID
+  spans: Map<number, Span[]> // the same by lane. Of several in one lane it is what the busiest does
+  crowds: Map<number, Crowd> // by lane, only of those with several goroutines
   marks: (Mark | null)[] // by step, null for one that only changes a state
-  stuck: number[] // lanes of the goroutines that nothing woke before the recording ended
+  stuck: Map<number, number> // by lane, how many goroutines nothing woke before the recording ended
 }
 
-export function makeSequence(view: TraceSummary, track: Track): Sequence {
-  const lanes = makeLanes(view, track)
+// makeSequence takes what can be known before, so that it is only done once for all lanes.
+export function makeSequence(view: TraceSummary, track: Track, lanes: Lanes = makeLanes(view, track), of = spansOf(view, track)): Sequence {
+  const members = new Map<number, Span[][]>()
+  for (const g of view.goroutines) {
+    const lane = lanes.goroutine.get(g.id)!
+    if (!members.has(lane)) members.set(lane, [])
+    members.get(lane)!.push(of.get(g.id)!)
+  }
+  const spans = new Map<number, Span[]>()
+  const crowds = new Map<number, Crowd>()
+  for (const [lane, each] of members) {
+    if (lanes.list[lane].count) crowds.set(lane, crowdOf(each))
+    spans.set(lane, crowds.has(lane) ? busiest(crowds.get(lane)!) : each[0])
+  }
+  const stuck = new Map<number, number>()
+  for (const id of track.stuck) {
+    const lane = lanes.goroutine.get(id)
+    if (lane !== undefined) stuck.set(lane, (stuck.get(lane) ?? 0) + 1)
+  }
   const marks = track.steps.map((s, k) => (s.event ? markOf(s.event, k, lanes, view) : null))
-  const stuck = track.stuck.flatMap((id) => lanes.goroutine.get(id) ?? [])
-  return { ...lanes, spans: spansOf(view, track, lanes), marks, stuck }
+  return { ...lanes, of, spans, crowds, marks, stuck }
 }
 
 function markOf(e: TraceEvent, step: number, lanes: Lanes, view: TraceSummary): Mark | null {
@@ -56,40 +75,38 @@ function markOf(e: TraceEvent, step: number, lanes: Lanes, view: TraceSummary): 
   return null
 }
 
-// spansOf follows the state of every goroutine. Those of the runtime have no steps of their
-// own, so they change at a position between steps.
-function spansOf(view: TraceSummary, track: Track, lanes: Lanes): Map<number, Span[]> {
+// spansOf follows the state of every goroutine, by ID. Those of the runtime have no steps of
+// their own, so they change at a position between steps.
+export function spansOf(view: TraceSummary, track: Track): Map<number, Span[]> {
   const stepOf = new Map(track.steps.flatMap((s, k) => (s.event ? [[s.event, k] as const] : [])))
   const own = new Set(track.steps.flatMap((s) => s.event?.goId ?? []))
   const spans = new Map<number, Span[]>()
   const open = new Map<number, Span>()
-  const close = (lane: number, at: number) => {
-    const span = open.get(lane)
-    open.delete(lane)
-    if (span && at > span.from) spans.get(lane)!.push({ ...span, to: at })
+  const close = (id: number, at: number) => {
+    const span = open.get(id)
+    open.delete(id)
+    if (span && at > span.from) spans.get(id)!.push({ ...span, to: at })
   }
-  const change = (lane: number, at: number, state: IntervalState | undefined, event?: TraceEvent) => {
-    if (open.get(lane)?.state === state) return
-    close(lane, at)
-    if (state) open.set(lane, { state, from: at, to: at, event })
+  const change = (id: number, at: number, state: IntervalState | undefined, event?: TraceEvent) => {
+    if (open.get(id)?.state === state) return
+    close(id, at)
+    if (state) open.set(id, { state, from: at, to: at, event })
   }
   for (const g of view.goroutines) {
-    const lane = lanes.goroutine.get(g.id)!
-    spans.set(lane, [])
+    spans.set(g.id, [])
     const first = g.intervals[0]
-    if (!own.has(g.id) && first && first.start <= view.startTime) change(lane, 0, first.state)
+    if (!own.has(g.id) && first && first.start <= view.startTime) change(g.id, 0, first.state)
   }
   for (const e of view.events ?? []) {
-    const lane = lanes.goroutine.get(e.goId)
-    if (lane === undefined) continue
+    if (!spans.has(e.goId)) continue
     let at = stepOf.get(e)
     // The track has no steps for what was there from the start, and for noise.
     if (at === undefined && e.kind === 'existing') at = 0
     if (at === undefined && !own.has(e.goId)) at = positionAt(track, e.time)
     if (at === undefined && e.kind === 'create') at = 0
-    if (at !== undefined) change(lane, at, e.state, e)
+    if (at !== undefined) change(e.goId, at, e.state, e)
   }
-  for (const lane of [...open.keys()]) close(lane, track.steps.length)
+  for (const id of [...open.keys()]) close(id, track.steps.length)
   return spans
 }
 
@@ -129,10 +146,10 @@ export function layoutOf(lanes: number, room: { width: number; height: number },
 }
 
 // pathOf is the lanes an arrow or a line goes through. It turns back at an object that is not
-// between its ends.
+// between its ends. Between two goroutines that share a lane it goes nowhere.
 export function pathOf(m: Mark): number[] {
   const path = [m.from, m.via, m.to].filter((lane): lane is number => lane !== undefined)
-  if (path.length < 3) return path
+  if (path.length < 3) return [...new Set(path)]
   const [a, o, b] = path
   return (o - a) * (b - o) > 0 ? [a, b] : path
 }
@@ -158,8 +175,7 @@ export function markAt(seq: Sequence, layout: Layout, axis: Axis, x: number, y: 
 }
 
 // spanAt is what a goroutine did at a row, or null.
-export function spanAt(seq: Sequence, lane: number, axis: Axis, row: number): Span | null {
-  const spans = seq.spans.get(lane) ?? []
+export function spanAt(spans: Span[] = [], axis: Axis, row: number): Span | null {
   let lo = 0
   let hi = spans.length
   while (lo < hi) {
@@ -171,12 +187,34 @@ export function spanAt(seq: Sequence, lane: number, axis: Axis, row: number): Sp
   return last && row < axis(last.to) ? last : null
 }
 
-// linkName is what a wake-up or a wait went through, "" when unknown. collector is what to call
-// the garbage collector.
-export function linkName(seq: Sequence, m: Mark, collector: string): string {
+// linkName is what a wake-up or a wait went through, "" when unknown.
+export function linkName(seq: Sequence, m: Mark, L: LaneCopy): string {
   if (m.kind === 'start') return 'go'
   const lane = m.via === undefined ? null : seq.list[m.via]
-  return lane ? laneName(lane, collector) + (lane.number && ` ${lane.number}`) : ''
+  return lane ? laneName(lane, L) + (lane.number && ` ${lane.number}`) : ''
+}
+
+// Member is who of the goroutines in one lane a step is about: the one it happens to and the
+// one that did it, in the direction of the arrow.
+export interface Member {
+  lane: number
+  ids: number[] // one or two
+}
+
+// membersAt says for every lane that several goroutines share who a step is about.
+export function membersAt(seq: Sequence, e: TraceEvent | undefined): Member[] {
+  if (!e) return []
+  const ids = [e.by ?? 0, e.goId]
+  if (sentBack(e)) ids.reverse()
+  const all: Member[] = []
+  for (const id of ids) {
+    const lane = seq.goroutine.get(id)
+    if (lane === undefined || !seq.crowds.has(lane)) continue
+    const known = all.find((m) => m.lane === lane)
+    if (known) known.ids.push(id)
+    else all.push({ lane, ids: [id] })
+  }
+  return all
 }
 
 // Focus is what stays bright when one lane is picked: that lane and all arrows from or to it.
@@ -189,7 +227,7 @@ export function focusOn(seq: Sequence, key: string): Focus | null {
   const lane = key ? seq.list.findIndex((l) => l.key === key) : -1
   if (lane < 0) return null
   const bright = new Set([lane])
-  if (seq.list[lane].goId === undefined) {
+  if (seq.list[lane].kind) {
     for (const m of seq.marks) if (m?.via === lane) for (const end of [m.from, m.to]) if (end !== undefined) bright.add(end)
   }
   return { lane, bright }

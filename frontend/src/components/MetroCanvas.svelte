@@ -4,7 +4,7 @@
   import { traceStore } from '../stores/trace'
   import { prefs } from '../stores/prefs'
   import { axisOf, lineAt, positionOn, stepsWithin } from '../lib/axis'
-  import { cutText, labelsOf } from '../lib/format'
+  import { cutText, labelParts, labelsOf } from '../lib/format'
   import { paintOf } from '../lib/lineColor'
   import {
     NAME_ROW, crowds, dimmed, heightAt, lastStop, layoutMetro, leftAt, legsOf, lineUnder, placesOf, placeText, placeTooltip, pullUnder, stopAt,
@@ -24,6 +24,7 @@
   const SANS = 'system-ui, sans-serif'
   const MONO = 'ui-monospace, Menlo, monospace'
   const LATER = 0.22 // alpha of what has not happened yet
+  const AREA = 0.55 // and of lines without room between them
   const SHADE = 28 // pixels, at an edge where there is more
   const BESIDE = 12 // pixels, from a dot to its name
 
@@ -33,9 +34,10 @@
   let height = 0
   let top = 0 // how far it is scrolled down
   let tip: { text: string; x: number; y: number } | null = null
-  let hovered: number | null = null // the lane of the line under the pointer
+  let hovered: number | null = null // the goroutine whose line is under the pointer
 
   $: labels = labelsOf($summary?.goroutines ?? [])
+  $: parts = new Map(($summary?.goroutines ?? []).map((g) => [g.id, labelParts(g)]))
   $: axis = $track ? axisOf($track, $pace) : (p: number) => p
   $: focus = $sequence ? focusOn($sequence, $selected) : null
   $: names = width ? namesWidth($metro?.places ?? [], width, $dict) : 0
@@ -43,7 +45,7 @@
   $: void [layout, axis, top, $position, $step, focus, hovered, $dict, $palette], draw()
   $: tall = layout?.height // of its own, because layout is another one in every frame
   $: follow($step, $metro, tall, height)
-  $: if ($playing || $step >= 0) tip = hovered = null
+  $: void [$playing, $step, $metro], (tip = hovered = null)
 
   const measurer = document.createElement('canvas').getContext('2d')
   function measure(text: string, font: string): number {
@@ -63,8 +65,8 @@
 
   // follow scrolls down or up to the places of the current step, when they do not all fit.
   async function follow(k: number, m: typeof $metro, size: number | undefined, room: number) {
-    const own = $sequence?.goroutine.get($track?.steps[k]?.event?.goId ?? $view?.goroutines[0]?.id ?? 0)
-    if (!m || own === undefined || !size || size <= room) return
+    const own = $track?.steps[k]?.event?.goId ?? $view?.goroutines[0]?.id
+    if (!m || !own || !size || size <= room) return
     const places = placesOf(m, own, k)
     await tick() // the picture may be higher now
     if (!box || !layout || !places.length) return
@@ -89,9 +91,10 @@
 
     const now = L.x($line)
     const sight = (y: number, more = 0) => y > top - L.row - more && y < top + height + L.row + more
-    const bright = (lane: number) => (!focus || focus.bright.has(lane) ? 1 : P.ghost)
+    const bright = (goId: number) => (!focus || focus.bright.has(seq.goroutine.get(goId) ?? -1) ? 1 : P.ghost)
+    const picked = focus && seq.list[focus.lane].goId
     const colorOf = (p: Place) => (p.what === 'cpu' ? P.state.running : p.what === 'queue' ? P.state.runnable : P.category[p.category])
-    const lineColor = (lane: number) => paintOf(m.colors.of.get(seq.list[lane].goId ?? 0), P)
+    const lineColor = (goId: number) => paintOf(m.colors.of.get(goId), P)
     const thick = Math.min(3, L.row * 0.25 + 0.7)
     const within = (x0: number, x1: number, paint: () => void) => {
       if (x1 <= x0) return
@@ -132,29 +135,42 @@
       }
 
       // The lines, faint where they have not been yet.
-      const lanes = [...m.stops.keys()].sort((a, b) => Number(a === hovered) - Number(b === hovered))
-      const lines = lanes.map((lane) => {
-        const path = new Path2D()
-        const legs = legsOf(m, L, lane, axis, $pace)
-        legs.forEach((leg, i) => {
+      // Those that look the same are drawn at once, since there can be thousands.
+      const lines = new Map<string, { color: string; alpha: number; wide: number; path: Path2D; dense: Path2D; ends: Path2D }>()
+      for (const [goId, stops] of m.stops) {
+        const stop = lastStop(m, goId)
+        if (!stop || axis(stops[0].from) > L.to || axis(stop.to) < L.from) continue
+        const [color, alpha, strong] = [lineColor(goId), bright(goId), picked === goId || hovered === goId]
+        const look = `${color} ${alpha} ${strong}`
+        if (!lines.has(look)) lines.set(look, { color, alpha, wide: strong ? Math.max(1.6, thick * 1.6) : thick, path: new Path2D(), dense: new Path2D(), ends: new Path2D() })
+        const { path, dense, ends } = lines.get(look)!
+        legsOf(m, L, goId, axis, $pace).forEach((leg, i) => {
           const third = (leg.there - leg.start) / 3
           if (!i) path.moveTo(leg.start, leg.from)
           if (third > 0) path.bezierCurveTo(leg.start + third, leg.from, leg.there - third, leg.y, leg.there, leg.y)
           else path.lineTo(leg.start, leg.y)
-          path.lineTo(leg.end, leg.y)
+          if (leg.dense && !strong) {
+            dense.moveTo(leg.there, leg.y)
+            dense.lineTo(leg.end, leg.y)
+            path.moveTo(leg.end, leg.y)
+          } else path.lineTo(leg.end, leg.y)
         })
-        return { lane, path, stop: lastStop(m, lane) }
-      })
+        if (stop.to >= m.end) continue
+        const [x, y] = [L.x(axis(stop.to)), L.y(stop)]
+        ends.moveTo(x, y - 5) // where the goroutine ended
+        ends.lineTo(x, y + 5)
+      }
+      const inOrder = [...lines.values()].sort((a, b) => a.alpha - b.alpha || a.wide - b.wide)
       const run = (faint: number) => {
-        for (const { lane, path, stop } of lines) {
-          ctx.globalAlpha = bright(lane) * faint
-          ctx.strokeStyle = lineColor(lane)
-          ctx.lineWidth = focus?.lane === lane || hovered === lane ? thick * 1.6 : thick
+        for (const { color, alpha, wide, path, dense, ends } of inOrder) {
+          ctx.strokeStyle = color
+          ctx.lineWidth = wide
+          ctx.globalAlpha = alpha * faint * AREA
+          ctx.stroke(dense)
+          ctx.globalAlpha = alpha * faint
           ctx.stroke(path)
-          // Where the goroutine ended.
-          if (!stop || stop.to >= m.end) continue
-          const [x, y] = [L.x(axis(stop.to)), L.y(stop)]
-          stroke(lineColor(lane), thick, bright(lane) * faint, [x, y - 5], [x, y + 5])
+          ctx.lineWidth = thick
+          ctx.stroke(ends)
         }
       }
       for (let k = first; k < end; k++) if (k !== $step) pull(k, false)
@@ -167,9 +183,13 @@
         stroke(P.muted, 1, 0.5, [last, top], [last, top + height])
         ctx.setLineDash([])
       }
-      for (const lane of seq.stuck) {
-        const stop = lastStop(m, lane)
-        if (stop && sight(L.y(stop))) cross(P.state.blocked, bright(lane) * ($step < m.end - 1 ? LATER * 2 : 1), last + 10, L.y(stop))
+      // Where many are close together one cross is for several.
+      const stuck = t.stuck.flatMap((goId) => (lastStop(m, goId) ? [{ goId, y: L.y(lastStop(m, goId)!) }] : [])).sort((a, b) => a.y - b.y)
+      let free = -Infinity
+      for (const { goId, y } of last + 10 < width ? stuck : []) {
+        if (y < free || !sight(y)) continue
+        free = L.row < NAME_ROW ? y + 12 : y
+        cross(P.state.blocked, bright(goId) * ($step < m.end - 1 ? LATER * 2 : 1), last + 10, y)
       }
 
       stroke(P.accent, 1.4, 0.9, [now, top], [now, top + height])
@@ -178,38 +198,38 @@
 
     // Where everyone is now.
     const size = Math.min(12, Math.max(10, L.row))
-    const own = seq.goroutine.get(t.steps[$step].event?.goId ?? 0)
-    const here = [...m.stops.keys()].flatMap((lane) => {
-      const at = $pace === 'event' ? heightAt(m, L, lane, $line, axis, $pace) : heightAt(m, L, lane, $position, (p) => p, $pace)
+    const own = t.steps[$step].event?.goId
+    const here = [...m.stops.keys()].flatMap((goId) => {
+      const at = $pace === 'event' ? heightAt(m, L, goId, $line, axis, $pace) : heightAt(m, L, goId, $position, (p) => p, $pace)
       // One that ends in this step is still shown where it was.
-      const gone = at === null && lane === own ? leftAt(m, lane, $step) : undefined
+      const gone = at === null && goId === own ? leftAt(m, goId, $step) : undefined
       const y = gone ? L.y(gone) : at
-      return y === null ? [] : [{ lane, y, gone: !!gone, named: L.row >= NAME_ROW || [own, hovered, focus?.lane].includes(lane) }]
+      const named = L.row >= NAME_ROW || [own, hovered, picked].includes(goId)
+      return y === null || (L.row < 1 && !named) ? [] : [{ goId, y, gone: !!gone, named }]
     })
     // Those with a name on top.
-    here.sort((a, b) => Number(a.named) - Number(b.named) || Number(a.lane === own) - Number(b.lane === own))
+    here.sort((a, b) => Number(a.named) - Number(b.named) || Number(a.goId === own) - Number(b.goId === own))
     const font = (own: boolean) => `${own ? 700 : 600} ${size}px ${SANS}`
     const room = (width - names) * 0.4
-    const texts = here.map(({ lane, named }) => {
-      if (!named) return ''
-      const { goId = 0, name, number } = seq.list[lane]
-      return measure(labels.get(goId) ?? '', font(true)) <= room ? (labels.get(goId) ?? '') : cutText(name, number && ` ${number}`, (s) => measure(s, font(true)) <= room)
+    const texts = here.map(({ goId, named }) => {
+      const [name, number] = (named && parts.get(goId)) || ['', '']
+      return cutText(name, number && ` ${number}`, (s) => measure(s, font(true)) <= room)
     })
     const longest = Math.max(0, ...texts.map((s) => measure(s, font(true))))
     const side = now + BESIDE + longest + 6 > width ? -1 : 1
     ctx.textAlign = side > 0 ? 'left' : 'right'
-    here.forEach(({ lane, y, gone }, i) => {
+    here.forEach(({ goId, y, gone }, i) => {
       if (!sight(y)) return
-      const current = lane === own
-      if (gone) dot(now, y, 4, bright(lane), P.canvasBg, lineColor(lane), 2)
-      else dot(now, y, current ? Math.max(4, Math.min(6.5, L.row / 2)) : Math.min(5, L.row / 2), bright(lane), lineColor(lane), current ? P.ring : P.canvasBg, L.row < NAME_ROW && !current ? 0.3 : 1.8)
+      const current = goId === own
+      if (gone) dot(now, y, 4, bright(goId), P.canvasBg, lineColor(goId), 2)
+      else dot(now, y, current ? Math.max(4, Math.min(6.5, L.row / 2)) : Math.min(5, L.row / 2), bright(goId), lineColor(goId), current ? P.ring : P.canvasBg, L.row < NAME_ROW && !current ? 0.3 : 1.8)
       if (!texts[i]) return
       ctx.font = font(current)
       const wide = ctx.measureText(texts[i]).width
-      ctx.globalAlpha = 0.85 * bright(lane)
+      ctx.globalAlpha = 0.85 * bright(goId)
       ctx.fillStyle = P.canvasBg
       ctx.fillRect(side > 0 ? now + BESIDE - 4 : now - BESIDE - wide - 4, y - size * 0.7, wide + 8, size * 1.4)
-      ctx.globalAlpha = bright(lane)
+      ctx.globalAlpha = bright(goId)
       ctx.fillStyle = P.ring
       ctx.fillText(texts[i], now + side * BESIDE, y)
     })
@@ -251,7 +271,7 @@
       ctx.textAlign = 'right'
       ctx.fillStyle = P.ring
       ctx.font = `600 13px ${MONO}`
-      ctx.fillText(String(counts[i]), names - 10, y)
+      ctx.fillText(counts[i].toLocaleString('en-US'), names - 10, y)
     })
     ctx.globalAlpha = 1
   }
@@ -271,10 +291,9 @@
     }
     const k = pullUnder($metro, layout, axis, x, y)
     if (k !== null) return traceStore.seek(k)
-    const lane = lineUnder($metro, layout, axis, $pace, x, y)
-    if (lane === null) return traceStore.seek(positionOn($track, $pace, layout.along(x)))
-    const { key } = $sequence.list[lane]
-    traceStore.select(key === $selected ? '' : key)
+    const goId = lineUnder($metro, layout, axis, $pace, x, y)
+    if (goId === null) return traceStore.seek(positionOn($track, $pace, layout.along(x)))
+    traceStore.toggleSelected(goId)
   }
 
   function onMove(e: PointerEvent) {
@@ -298,11 +317,10 @@
       const e = $track!.steps[k].event!
       return markTooltip(e, $sequence!.marks[k]!, objectOf(e.object), (id) => labels.get(id) ?? `g${id}`, $dict)
     }
-    const lane = lineUnder(m, L, axis, $pace, x, y)
-    const stop = lane === null ? null : stopAt(m, lane, L.along(x), axis)
-    if (lane === null || !stop) return ''
-    const label = labels.get($sequence!.list[lane].goId ?? 0) ?? ''
-    return spanTooltip(label, stop, objectOf(stop.event?.object), timeAt($track!, stop.to) - timeAt($track!, stop.from), $dict)
+    const goId = lineUnder(m, L, axis, $pace, x, y)
+    const stop = goId === null ? null : stopAt(m, goId, L.along(x), axis)
+    if (goId === null || !stop) return ''
+    return spanTooltip(labels.get(goId) ?? '', stop, objectOf(stop.event?.object), timeAt($track!, stop.to) - timeAt($track!, stop.from), $dict)
   }
 
   // Scrolling goes from step to step. A picture that is higher than the window scrolls down

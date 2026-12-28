@@ -1,20 +1,21 @@
 import { describe, it, expect } from 'vitest'
 import { axisOf } from './axis'
 import {
-  arrowsOf, FOOT, HEAD, holdAt, joined, lasts, layoutCritical, linkUnder, makeCritical, mostOf, partOf, roundTimes, shaftEnd, stateOf, totalText, towardsWoken,
+  arrowsOf, downTo, FOOT, HEAD, holdAt, joined, lasts, layoutCritical, linkUnder, makeCritical, mostOf, partOf, roundTimes, shaftEnd, stateOf, totalText, towardsWoken,
   type Critical,
 } from './critical'
 import { t } from './i18n'
+import { makeLanes } from './lanes'
 import { makeSequence } from './sequence'
 import { makeTrack } from './steps'
 import { goroutine, handoff, play } from './testTrace'
 import type { TraceSummary } from './types'
 
 // build walks back through a run of the goroutines own, all of them if not given.
-function build(sum: TraceSummary, own = sum.goroutines.map((g) => g.id), view?: TraceSummary) {
+function build(sum: TraceSummary, own = sum.goroutines.map((g) => g.id), view?: TraceSummary, closed: string[] = []) {
   const run = { ...sum, goroutines: sum.goroutines.filter((g) => own.includes(g.id)), events: sum.events!.filter((e) => own.includes(e.goId)) }
   const track = makeTrack(run)
-  const seq = makeSequence(view ?? run, track)
+  const seq = makeSequence(view ?? run, track, makeLanes(view ?? run, track, new Set(closed)))
   const c = makeCritical(sum, run, view ?? run, track, seq)
   const idOf = (lane: number) => seq.list[lane].goId!
   return {
@@ -153,6 +154,58 @@ describe('makeCritical', () => {
     expect(b.c.shares).toEqual([{ why: 'running', ns: 30 }, { why: 'runnable', ns: 50 }, { why: 'network', ns: 60 }, { why: 'sleep', ns: 30 }])
     const quick = build(play(1, '1 run', '1 block ? sleep', '+30 1 wake', '+0 1 run', '1 end'))
     expect(quick.c.shares.map((s) => s.why)).toEqual(['running', 'sleep'])
+  })
+})
+
+describe('goroutines that share a lane', () => {
+  // 1 starts 2 and waits for 3, which 2 wakes. 2 and 3 share a lane, 4 is another one.
+  const chain = play(
+    4, '1 run', '2 create 1', '3 create 1', '4 create 1', '1 block a receive', '3 run', '3 block b receive',
+    '2 run', '3 wake 2', '2 end', '3 run', '1 wake 3', '3 end', '1 run', '1 end',
+  )
+  chain.goroutines[3].label = 'x'
+  const b = build(chain, undefined, undefined, ['w'])
+  const [M, W, X] = [1, 2, 4].map((id) => b.seq.goroutine.get(id)!)
+
+  it('are one row, in which the path goes from one to the other', () => {
+    expect(b.c.holds.map((h) => [h.goId, h.lane])).toEqual([[1, M], [2, W], [3, W], [1, M]])
+    expect(b.c.rows).toEqual([M, W, X])
+    expect(b.c.onPath).toBe(2)
+    expect([...b.c.passed]).toEqual([[M, 1], [W, 2]])
+    expect(b.c.held.get(W)).toBe(b.c.holds.slice(1, 3).reduce((ns, h) => ns + lasts(b.track, h), 0))
+    // It is the same path as with a row for each, only the rows are others.
+    expect(b.c.holds.map((h) => [h.from, h.to, h.parts])).toEqual(build(chain).c.holds.map((h) => [h.from, h.to, h.parts]))
+  })
+
+  it('are one row when the path does not go through them', () => {
+    const others = play(3, '1 run', '2 create 1', '3 create 1', '2 run', '2 end', '3 run', '3 end', '1 end')
+    const o = build(others, undefined, undefined, ['w'])
+    expect(o.c.rows).toEqual([1, 2].map((id) => o.seq.goroutine.get(id)))
+    expect(o.c.onPath).toBe(1)
+  })
+
+  it('knows who woke, also in the same row', () => {
+    expect(b.c.holds.map((h) => h.link && [h.link.kind, h.link.from, h.link.to])).toEqual([null, ['start', M, W], ['wake', W, W], ['wake', W, M]])
+  })
+
+  it('only has the head of an arrow within a row, and it can be pointed at', () => {
+    const layout = layoutCritical(b.c, b.track.steps.length, { width: 1000, height: 600 }, 100)
+    expect([downTo(layout, M, W), downTo(layout, W, M), downTo(layout, W, W)]).toEqual([1, -1, -1])
+    const arrows = arrowsOf(b.c, layout, axisOf(b.track, 'time'), () => '').get('')!
+    expect(arrows.lines).toHaveLength(2)
+    expect(arrows.heads.map((h) => [h.lane, h.down])).toEqual([[W, 1], [W, -1], [M, -1]])
+    const x = layout.x(axisOf(b.track, 'time')(b.c.holds[2].from))
+    const under = (y: number) => linkUnder(b.c, layout, axisOf(b.track, 'time'), x, y)
+    expect(under(layout.y(W) + layout.bar / 2 + 5)).toBe(2)
+    expect(under(layout.y(W))).toBe(-1) // that is the bar
+  })
+
+  it('has no arrow within a row from nobody', () => {
+    const c = { ...b.c, holds: b.c.holds.map((h, i) => (i === 2 ? { ...h, link: { ...h.link!, from: undefined } } : h)) }
+    const layout = layoutCritical(c, b.track.steps.length, { width: 1000, height: 600 }, 100)
+    const axis = axisOf(b.track, 'time')
+    expect(arrowsOf(c, layout, axis, () => '').get('')!.heads.map((h) => h.lane)).toEqual([W, M])
+    expect(linkUnder(c, layout, axis, layout.x(axis(c.holds[2].from)), layout.y(W) + layout.bar / 2 + 5)).toBe(-1)
   })
 })
 

@@ -8,7 +8,7 @@
   import { hitTimeline } from '../lib/hit'
   import { waitedFor } from '../lib/objects'
   import { intervalTooltip, regionTooltip, logTooltip, taskTooltip } from '../lib/tooltip'
-  import { taskColor } from '../lib/format'
+  import { taskColor, times } from '../lib/format'
   import { causalNeighbors } from '../lib/causalFocus'
   import { prefs } from '../stores/prefs'
 
@@ -101,7 +101,7 @@
       ctx.fillStyle = $palette.headerBand
       ctx.fillRect(0, h.y, cssWidth, h.height)
       ctx.fillStyle = $palette.text
-      ctx.fillText(fitLabel(ctx, `${h.collapsed ? '▸' : '▾'} ${h.name} ×${h.count}`, cssWidth - 12), 6, h.y + h.height / 2)
+      ctx.fillText(fitLabel(ctx, `${h.collapsed ? '▸' : '▾'} ${h.name} ${times(h.count)}`, cssWidth - 12), 6, h.y + h.height / 2)
     }
 
     // State bars.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bigGroups, groupGoroutines, stillClosed } from './grouping'
+import { bigGroups, bundlesOf, groupGoroutines, stillClosed } from './grouping'
 import type { Goroutine } from './types'
 
 function g(id: number, name: string): Goroutine {
@@ -48,7 +48,52 @@ describe('groupGoroutines', () => {
 describe('bigGroups', () => {
   it('has the groups with too many members to look at', () => {
     const many = (n: number, name: string) => Array.from({ length: n }, (_, i) => g(i, name))
-    expect(bigGroups([...many(50, 'some'), ...many(51, 'many')])).toEqual(['many'])
+    expect(bigGroups([...many(24, 'some'), ...many(25, 'many')])).toEqual(['many'])
+  })
+})
+
+describe('bundlesOf', () => {
+  // As many of each name as it says, with IDs from 1 on.
+  const crowd = (...of: [name: string, n: number][]) => {
+    let id = 0
+    return of.flatMap(([name, n]) => Array.from({ length: n }, () => g(++id, name)))
+  }
+  const bundles = (all: Goroutine[], closed: string[], most: number, busy = (_: number) => 1) =>
+    bundlesOf(all, new Set(closed), most, busy).map((b) => `${b.group || 'left over'} ${b.members.length}`)
+
+  it('has the closed groups', () => {
+    const all = crowd(['main', 1], ['a', 5], ['b', 3])
+    expect(bundles(all, [], 9)).toEqual([])
+    expect(bundles(all, ['b', 'gone'], 9)).toEqual(['b 3'])
+    expect(bundles(all, ['main'], 9)).toEqual([]) // one alone is not a bundle
+  })
+
+  it('closes the biggest groups until the rest fits', () => {
+    const all = crowd(['main', 1], ['a', 5], ['b', 30], ['c', 8])
+    expect(bundles(all, [], 44)).toEqual([])
+    expect(bundles(all, [], 43)).toEqual(['b 30'])
+    expect(bundles(all, [], 15)).toEqual(['b 30'])
+    expect(bundles(all, [], 14)).toEqual(['b 30', 'c 8'])
+    expect(bundles(all, ['a'], 14)).toEqual(['a 5', 'b 30'])
+    expect(bundles(all, ['b'], 14)).toEqual(['b 30', 'c 8'])
+  })
+
+  it('puts those together in which the least happens when there are too many kinds', () => {
+    const all = crowd(['main', 1], ['a', 1], ['b', 3], ['c', 1], ['d', 1], ['e', 1])
+    // b has three of them, with one event each. In 5 (c) the most happens, and in 1 (main) nothing.
+    const busy = (id: number) => (id === 1 ? 0 : id === 6 ? 9 : 1)
+    expect(bundles(all, [], 4, busy)).toEqual(['b 3', 'left over 3'])
+    expect(bundlesOf(all, new Set(), 4, busy)[1].members.map((m) => m.id)).toEqual([2, 7, 8])
+    expect(bundles(all, [], 3, busy)).toEqual(['left over 6']) // main, c and the rest
+    const least = bundlesOf(all, new Set(), 2, busy)
+    expect(least).toHaveLength(1)
+    expect(least[0].members.map((m) => m.id)).not.toContain(1) // what it began with stays
+  })
+
+  it('never merges goroutines without a name, unless there are too many', () => {
+    const all = crowd(['', 30])
+    expect(bundles(all, [''], 30)).toEqual([])
+    expect(bundles(all, [], 10)).toEqual(['left over 21'])
   })
 })
 

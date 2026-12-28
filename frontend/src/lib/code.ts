@@ -1,3 +1,4 @@
+import { times } from './format'
 import { goLines, type GoLines, type Token } from './goLines'
 import type { Step, Track } from './steps'
 import type { Goroutine, SourceFile, TraceSummary } from './types'
@@ -167,7 +168,9 @@ export function waitingAt(model: CodeModel, track: Track, k: number): Map<Spot, 
   for (const w of track.waits) {
     if (w.from > k || k >= w.to) continue
     const key = model.spot(w.site)
-    if (key) at.set(key, [...(at.get(key) ?? []), w.goId])
+    if (!key) continue
+    if (!at.has(key)) at.set(key, [])
+    at.get(key)!.push(w.goId)
   }
   return at
 }
@@ -187,10 +190,11 @@ export function chips(ids: number[], goroutines: Map<number, Goroutine>): string
   for (const id of ids) {
     const g = goroutines.get(id)
     const kind = g?.label || g?.name || `g${id}`
-    kinds.set(kind, [...(kinds.get(kind) ?? []), g?.nth ? ` ${g.nth}` : ''])
+    if (!kinds.has(kind)) kinds.set(kind, [])
+    kinds.get(kind)!.push(g?.nth ? ` ${g.nth}` : '')
   }
   return [...kinds].flatMap(([kind, numbers]) => {
     const name = kind.length > MAX_CHIP ? kind.slice(0, MAX_CHIP - 1) + '…' : kind
-    return numbers.length > 2 ? [`${name} ×${numbers.length}`] : numbers.map((n) => name + n)
+    return numbers.length > 2 ? [`${name} ${times(numbers.length)}`] : numbers.map((n) => name + n)
   })
 }

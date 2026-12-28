@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { goroutineOf, laneCount, laneName, makeLanes, objectLane, sentBack } from './lanes'
+import { goroutineOf, laneName, makeLanes, MAX_LANES, objectLane, sentBack, takeOut } from './lanes'
 import { makeTrack } from './steps'
-import { goroutine, handoff } from './testTrace'
+import { goroutine, handoff, play } from './testTrace'
 import type { TraceEvent, TraceObject, TraceSummary } from './types'
 
 const lanesOf = (sum: TraceSummary) => makeLanes(sum, makeTrack(sum))
@@ -44,8 +44,8 @@ describe('makeLanes', () => {
 
   it('shares a lane between objects of one name that may be the same', () => {
     const sum = through(ch('ch'), ch('ch'), { kind: 'mutex', name: 'ch' })
-    expect(laneCount(sum, makeTrack(sum))).toBe(4)
     const { object, list } = lanesOf(sum)
+    expect(list).toHaveLength(4)
     expect(object.get(1)).toBe(object.get(2))
     expect(object.get(3)).not.toBe(object.get(1))
     expect(new Set(list.map((l) => l.key)).size).toBe(4)
@@ -76,12 +76,79 @@ describe('makeLanes', () => {
   it('takes a run without events', () => {
     const none = { startTime: 0, endTime: 1, goroutines: [goroutine(1)], edges: [] }
     expect(lanesOf(none).list.map((l) => l.key)).toEqual(['g1'])
-    expect(laneCount(none, makeTrack(none))).toBe(1)
   })
 
-  it('counts lanes without ordering them', () => {
-    const sum = through(ch('a'), ch('b #1'), ch('b #2'))
-    expect(laneCount(sum, makeTrack(sum))).toBe(lanesOf(sum).list.length)
+  it('only has the objects with which the most happens', () => {
+    const sum = through(...Array.from({ length: 60 }, (_, i) => ch(`c${i}`)))
+    sum.events!.push(...[59, 58].map((i): TraceEvent => ({ time: 99, kind: 'wake', goId: 1, by: 2, object: i + 1 })))
+    const { list, object } = lanesOf(sum)
+    expect(list).toHaveLength(2 + 40)
+    expect([object.has(60), object.has(59), object.has(1), object.has(58)]).toEqual([true, true, true, false])
+    expect(new Set(object.values()).size).toBe(40)
+  })
+})
+
+describe('goroutines that share a lane', () => {
+  // main starts as many workers as it says, and wakes the first of them.
+  const crowd = (n: number) => play(n + 1, '1 run', ...Array.from({ length: n }, (_, i) => `${i + 2} create 1`), '2 run', '2 block ch receive', '2 wake 1 send', '2 run')
+  const of = (sum: TraceSummary, ...closed: string[]) => makeLanes(sum, makeTrack(sum), new Set(closed))
+  const all = (l: ReturnType<typeof of>) => l.list.map((lane) => [lane.key, lane.goId, lane.count, lane.name, lane.number])
+
+  it('are those of a closed group', () => {
+    const sum = crowd(5)
+    expect(of(sum).list).toHaveLength(7)
+    const lanes = of(sum, 'w')
+    expect(all(lanes)).toEqual([['g1', 1, undefined, 'main', ''], ['× w', undefined, 5, 'w', '×5'], ['channel ch', undefined, undefined, 'ch', '']])
+    expect([1, 2, 6].map((id) => lanes.goroutine.get(id))).toEqual([0, 1, 1])
+  })
+
+  it('are also others when there would be too many lanes', () => {
+    const many = of(crowd(MAX_LANES + 1))
+    expect(many.list).toHaveLength(3)
+    expect(many.groups).toEqual([{ key: 'w', name: 'w', count: MAX_LANES + 1, closed: true, fixed: true }])
+    // With room for them they can be opened.
+    expect(of(crowd(MAX_LANES - 2)).groups).toEqual([{ key: 'w', name: 'w', count: MAX_LANES - 2, closed: false, fixed: false }])
+    expect(of(crowd(MAX_LANES - 2)).list).toHaveLength(MAX_LANES)
+    expect(of(crowd(MAX_LANES - 2), 'w').groups).toMatchObject([{ closed: true, fixed: false }])
+  })
+
+  it('may only have in common that there are too many of them', () => {
+    const sum = crowd(200)
+    sum.goroutines.forEach((g, i) => i && Object.assign(g, { label: `kind${i}`, nth: 0 }))
+    sum.events!.push({ time: 9999, kind: 'wake', goId: 2, by: 151 })
+    const { list, groups, goroutine: place } = of(sum)
+    expect(list).toHaveLength(MAX_LANES)
+    expect(groups).toEqual([]) // nothing that could be opened
+    const rest = list.find((l) => l.count)!
+    expect(rest).toMatchObject({ key: '× ', name: '', count: 200 - (MAX_LANES - 3), number: `×${200 - (MAX_LANES - 3)}` })
+    expect(laneName(rest, { collector: 'GC', others: 'others' })).toBe('others')
+    expect(list[place.get(1)!].key).toBe('g1')
+    expect(list[place.get(2)!].key).toBe('g2') // the most happens in it
+    expect(list[place.get(151)!].key).toBe('g151') // it did something
+  })
+
+  it('have a switch only where it can be needed', () => {
+    expect(of(crowd(24)).groups).toEqual([])
+    expect(of(crowd(25)).groups).toMatchObject([{ closed: false }])
+    expect(of(crowd(3), 'w').groups).toMatchObject([{ key: 'w', closed: true }])
+  })
+
+  it('can have one of them taken out, right next to the others', () => {
+    const sum = crowd(5)
+    const lanes = of(sum, 'w')
+    const out = takeOut(lanes, sum.goroutines[3])
+    expect(all(out)).toEqual([['g1', 1, undefined, 'main', ''], ['× w', undefined, 4, 'w', '×4'], ['g4', 4, undefined, 'w', '3'], ['channel ch', undefined, undefined, 'ch', '']])
+    expect([1, 2, 4, 6].map((id) => out.goroutine.get(id))).toEqual([0, 1, 2, 1])
+    expect([lanes.object.get(1), out.object.get(1)]).toEqual([2, 3])
+    expect(lanes.list).toHaveLength(3) // which stay as they were
+  })
+
+  it('are left alone when it is about another one', () => {
+    const sum = crowd(5)
+    const lanes = of(sum, 'w')
+    expect(takeOut(lanes, undefined)).toBe(lanes)
+    expect(takeOut(lanes, sum.goroutines[0])).toBe(lanes)
+    expect(takeOut(lanes, goroutine(99))).toBe(lanes)
   })
 })
 
@@ -95,9 +162,10 @@ describe('keys and names', () => {
     expect([goroutineOf('g7'), goroutineOf('g70'), goroutineOf(''), goroutineOf('channel g7')]).toEqual([7, 70, null, null])
   })
   it('are short, and the garbage collector is in the language of the reader', () => {
+    const L = { collector: 'GC', others: 'others' }
     const lane = { key: '', kind: 'library', name: 'http.(*Client).Do', number: '' } as const
-    expect(laneName(lane, 'GC')).toBe('http.Client.Do')
-    expect(laneName({ ...lane, name: 'garbage collector' }, '가비지 컬렉터')).toBe('가비지 컬렉터')
-    expect(laneName({ ...lane, kind: 'channel', name: 'garbage collector' }, 'GC')).toBe('garbage collector')
+    expect(laneName(lane, L)).toBe('http.Client.Do')
+    expect(laneName({ ...lane, name: 'garbage collector' }, { ...L, collector: '가비지 컬렉터' })).toBe('가비지 컬렉터')
+    expect(laneName({ ...lane, kind: 'channel', name: 'garbage collector' }, L)).toBe('garbage collector')
   })
 })

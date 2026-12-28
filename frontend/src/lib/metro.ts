@@ -36,8 +36,8 @@ export interface Pull {
 export interface Metro {
   places: Place[] // from top to bottom
   queue: number // which one is the queue. The processors are right below it
-  stops: Map<number, Stop[]> // by lane of the sequence
-  forks: Map<number, Seat> // where the goroutine was that started this one. The line begins there
+  stops: Map<number, Stop[]> // by goroutine
+  forks: Map<number, Seat> // by goroutine, where the one was that started it. The line begins there
   pulls: (Pull | null)[] // by step
   colors: LineColors
   end: number // of the track
@@ -71,7 +71,7 @@ export function makeMetro(run: TraceSummary, view: TraceSummary, track: Track, s
     return waits.get(key)!
   }
 
-  const stays = [...seq.spans].flatMap(([lane, spans]) => spans.map((span) => ({ lane, span, place: placeOf(span), row: 0 })))
+  const stays = [...seq.of].flatMap(([goId, spans]) => spans.map((span) => ({ goId, span, place: placeOf(span), row: 0 })))
   stays.sort((a, b) => a.span.from - b.span.from)
   seat(stays)
 
@@ -93,39 +93,38 @@ export function makeMetro(run: TraceSummary, view: TraceSummary, track: Track, s
   const places = [...list.slice(0, above), queue, cpu, ...list.slice(above)]
 
   const at = new Map(places.map((p, i) => [p, i]))
-  const stops = new Map<number, Stop[]>([...seq.spans.keys()].map((l) => [l, []]))
-  for (const s of stays) stops.get(s.lane)!.push({ ...s.span, place: at.get(s.place)!, row: s.row })
+  const stops = new Map<number, Stop[]>([...seq.of.keys()].map((id) => [id, []]))
+  for (const s of stays) stops.get(s.goId)!.push({ ...s.span, place: at.get(s.place)!, row: s.row })
   const metro: Metro = { places, queue: above, stops, forks: new Map(), pulls: [], colors: lineColors(run.goroutines), end: track.steps.length }
-  const seatAt = (l: number | undefined, position: number): Seat | undefined => {
-    const s = l === undefined ? null : stopAt(metro, l, position)
+  const seatAt = (goId: number | undefined, position: number): Seat | undefined => {
+    const s = goId ? stopAt(metro, goId, position) : null
     return s ? { place: s.place, row: s.row } : undefined
   }
-  for (const [l, [first]] of stops) {
-    const from = first?.event?.kind === 'create' ? seatAt(seq.goroutine.get(first.event.by ?? 0), first.from) : undefined
-    if (from) metro.forks.set(l, from)
+  for (const [id, [first]] of stops) {
+    const from = first?.event?.kind === 'create' ? seatAt(first.event.by, first.from) : undefined
+    if (from) metro.forks.set(id, from)
   }
-  metro.pulls = seq.marks.map((m) => {
-    if (m?.woken === undefined) return null
-    const before = leftAt(metro, m.woken, m.step)
-    return before ? { at: { place: before.place, row: before.row }, by: seatAt(m.woken === m.to ? m.from : m.to, m.step) } : null
+  metro.pulls = track.steps.map(({ event: e }, k) => {
+    const before = e?.kind === 'wake' ? leftAt(metro, e.goId, k) : undefined
+    return before ? { at: { place: before.place, row: before.row }, by: seatAt(e!.by, k) } : null
   })
   return metro
 }
 
 // seat gives everyone a row that nobody else has in the meantime: the one they had there
 // before, or the first that is free.
-function seat(stays: { lane: number; span: Span; place: Place; row: number }[]) {
+function seat(stays: { goId: number; span: Span; place: Place; row: number }[]) {
   const taken = new Map<Place, number[]>() // until when, by row
-  const had = new Map<Place, Map<number, number>>() // row by lane
+  const had = new Map<Place, Map<number, number>>() // row by goroutine
   for (const s of stays) {
     if (!taken.has(s.place)) taken.set(s.place, []), had.set(s.place, new Map())
     const until = taken.get(s.place)!
-    const before = had.get(s.place)!.get(s.lane)
+    const before = had.get(s.place)!.get(s.goId)
     const free = (row: number | undefined) => row !== undefined && until[row] <= s.span.from
     s.row = free(before) ? before! : until.findIndex((_, row) => free(row))
     if (s.row < 0) s.row = until.length
     until[s.row] = s.span.to
-    had.get(s.place)!.set(s.lane, s.row)
+    had.get(s.place)!.set(s.goId, s.row)
     s.place.rows = until.length
   }
 }
@@ -168,8 +167,8 @@ function indexAt(stops: Stop[], along: number, axis: Axis, end: number): number 
 
 // stopAt is where a goroutine is at a place on the axis, or null when it is not there yet or
 // not any more.
-export function stopAt(metro: Metro, lane: number, along: number, axis: Axis = whole): Stop | null {
-  const stops = metro.stops.get(lane) ?? []
+export function stopAt(metro: Metro, goId: number, along: number, axis: Axis = whole): Stop | null {
+  const stops = metro.stops.get(goId) ?? []
   return stops[indexAt(stops, along, axis, metro.end)] ?? null
 }
 
@@ -186,23 +185,23 @@ function until(stops: Stop[], along: number, axis: Axis): number {
 }
 
 // leftAt is the stop a goroutine leaves in a step.
-export function leftAt(metro: Metro, lane: number, step: number): Stop | undefined {
-  const stops = metro.stops.get(lane) ?? []
+export function leftAt(metro: Metro, goId: number, step: number): Stop | undefined {
+  const stops = metro.stops.get(goId) ?? []
   const stop = stops[until(stops, step, whole)]
   return stop?.to === step ? stop : undefined
 }
 
 // lastStop is where a goroutine was when it ended or the recording did.
-export function lastStop(metro: Metro, lane: number): Stop | undefined {
-  const stops = metro.stops.get(lane) ?? []
+export function lastStop(metro: Metro, goId: number): Stop | undefined {
+  const stops = metro.stops.get(goId) ?? []
   return stops[stops.length - 1]
 }
 
 // crowds is how many are at every place at a position.
 export function crowds(metro: Metro, position: number): number[] {
   const n = metro.places.map(() => 0)
-  for (const lane of metro.stops.keys()) {
-    const s = stopAt(metro, lane, position)
+  for (const goId of metro.stops.keys()) {
+    const s = stopAt(metro, goId, position)
     if (s) n[s.place]++
   }
   return n
@@ -210,9 +209,8 @@ export function crowds(metro: Metro, position: number): number[] {
 
 const BEND = 0.5 // steps, for a line to get to another place
 const MIN_STEP = 7 // pixels
-const MIN_ROW = 2.5 // of a hundred lines one sees where they pile up, and names only of a few
 const MAX_ROW = 40
-export const NAME_ROW = 10 // rows this high have room for a name each
+export const NAME_ROW = 10 // rows this high have room for a name each. Of hundreds one only sees where they pile up
 const MIN_BAND = 18 // for a name
 const GAP = 5 // between places
 const EDGE = 6 // above the first and below the last one
@@ -231,6 +229,7 @@ export interface MetroLayout {
   x: (along: number) => number
   along: (x: number) => number
   band: (place: number) => { top: number; height: number }
+  pitch: (place: number) => number // from one row to the next there
   y: (seat: Seat) => number
   placeAt: (y: number) => number // -1 between places
 }
@@ -246,8 +245,8 @@ export function layoutMetro(metro: Metro, room: { width: number; height: number 
   const gaps = GAP * (metro.places.length - 1) + 2 * EDGE
   const heights = (row: number) => metro.places.map((p) => Math.max(MIN_BAND, (p.rows + AIR) * row))
   const total = (row: number) => sum(heights(row), (h) => h) + gaps
-  let row = MIN_ROW
-  for (let more = (MAX_ROW - MIN_ROW) / 2; more > 0.01; more /= 2) if (total(row + more) <= room.height) row += more
+  let row = 0
+  for (let more = MAX_ROW / 2; more > 1e-4; more /= 2) if (total(row + more) <= room.height) row += more
   const height = Math.max(room.height, total(row))
   const bands: { top: number; height: number }[] = []
   let top = EDGE + (height - total(row)) / 2
@@ -255,6 +254,7 @@ export function layoutMetro(metro: Metro, room: { width: number; height: number 
     bands.push({ top, height: h })
     top += h + GAP
   }
+  const pitch = (place: number) => bands[place].height / (metro.places[place].rows + AIR)
   return {
     height,
     names,
@@ -265,10 +265,8 @@ export function layoutMetro(metro: Metro, room: { width: number; height: number 
     x: (along) => names + (along - from) * step,
     along: (x) => from + (x - names) / step,
     band: (place) => bands[place],
-    y: ({ place, row: r }) => {
-      const { rows } = metro.places[place]
-      return bands[place].top + (AIR / 2 + 0.5 + (place <= metro.queue ? rows - 1 - r : r)) * (bands[place].height / (rows + AIR))
-    },
+    pitch,
+    y: ({ place, row: r }) => bands[place].top + (AIR / 2 + 0.5 + (place <= metro.queue ? metro.places[place].rows - 1 - r : r)) * pitch(place),
     placeAt: (y) => bands.findIndex((b) => y >= b.top && y < b.top + b.height),
   }
 }
@@ -281,33 +279,36 @@ export interface Leg {
   end: number
   from: number
   y: number
+  dense: boolean // the lines there have no room between them, and look like an area
 }
+
+const DENSE = 1.5 // pixels from one line to the next
 
 // In real time nothing takes time to get somewhere, or it would seem to be there too late.
 const bendOf = (start: number, end: number, pace: Pace) => (pace === 'event' ? Math.min(BEND, end - start) : 0)
 
 // legsOf is what can be seen of the line of a goroutine.
-export function legsOf(metro: Metro, layout: MetroLayout, lane: number, axis: Axis, pace: Pace): Leg[] {
-  const stops = metro.stops.get(lane) ?? []
+export function legsOf(metro: Metro, layout: MetroLayout, goId: number, axis: Axis, pace: Pace): Leg[] {
+  const stops = metro.stops.get(goId) ?? []
   const legs: Leg[] = []
   for (let i = until(stops, layout.from, axis); i < stops.length; i++) {
     const [start, end] = [axis(stops[i].from), axis(stops[i].to)]
     if (start > layout.to) break
-    const from = i ? stops[i - 1] : metro.forks.get(lane)
+    const from = i ? stops[i - 1] : metro.forks.get(goId)
     const y = layout.y(stops[i])
-    legs.push({ start: layout.x(start), there: layout.x(start + bendOf(start, end, pace)), end: layout.x(end), from: from ? layout.y(from) : y, y })
+    legs.push({ start: layout.x(start), there: layout.x(start + bendOf(start, end, pace)), end: layout.x(end), from: from ? layout.y(from) : y, y, dense: layout.pitch(stops[i].place) < DENSE })
   }
   return legs
 }
 
 // heightAt is how high the line of a goroutine is at a place on the axis, or null when it is
 // not there. A leg is drawn as a curve with the same shape.
-export function heightAt(metro: Metro, layout: MetroLayout, lane: number, along: number, axis: Axis, pace: Pace): number | null {
-  const stops = metro.stops.get(lane) ?? []
+export function heightAt(metro: Metro, layout: MetroLayout, goId: number, along: number, axis: Axis, pace: Pace): number | null {
+  const stops = metro.stops.get(goId) ?? []
   const i = indexAt(stops, along, axis, metro.end)
   if (i < 0) return null
   const y = layout.y(stops[i])
-  const before = i ? stops[i - 1] : metro.forks.get(lane)
+  const before = i ? stops[i - 1] : metro.forks.get(goId)
   const start = axis(stops[i].from)
   const bend = bendOf(start, axis(stops[i].to), pace)
   const part = bend ? (along - start) / bend : 1
@@ -317,14 +318,14 @@ export function heightAt(metro: Metro, layout: MetroLayout, lane: number, along:
 
 const NEAR = 8 // pixels
 
-// lineUnder is the goroutine whose line is at a point, by its lane, or null.
+// lineUnder is the goroutine whose line is at a point, or null.
 export function lineUnder(metro: Metro, layout: MetroLayout, axis: Axis, pace: Pace, x: number, y: number): number | null {
   let best: number | null = null
   let distance = Math.min(NEAR, layout.row / 2) + 1
-  for (const lane of metro.stops.keys()) {
-    const at = heightAt(metro, layout, lane, layout.along(x), axis, pace)
+  for (const goId of metro.stops.keys()) {
+    const at = heightAt(metro, layout, goId, layout.along(x), axis, pace)
     if (at === null || Math.abs(at - y) >= distance) continue
-    best = lane
+    best = goId
     distance = Math.abs(at - y)
   }
   return best
@@ -346,15 +347,15 @@ export function pullUnder(metro: Metro, layout: MetroLayout, axis: Axis, x: numb
 // dimmed is whether a place has nothing to do with the lane that was picked.
 export function dimmed(place: Place, focus: Focus | null, seq: Sequence): boolean {
   const picked = focus && seq.list[focus.lane]
-  return !!picked && picked.goId === undefined && place.object?.key !== picked.key
+  return !!picked?.kind && place.object?.key !== picked.key
 }
 
 // placesOf is where a step happens: where its goroutine goes, where it was, and where the one
 // is that woke it. The first is the one that matters most.
-export function placesOf(metro: Metro, lane: number, step: number): number[] {
-  const stops = metro.stops.get(lane) ?? []
-  const now = stopAt(metro, lane, step)
-  const before = leftAt(metro, lane, step) ?? (now === stops[0] ? metro.forks.get(lane) : undefined)
+export function placesOf(metro: Metro, goId: number, step: number): number[] {
+  const stops = metro.stops.get(goId) ?? []
+  const now = stopAt(metro, goId, step)
+  const before = leftAt(metro, goId, step) ?? (now === stops[0] ? metro.forks.get(goId) : undefined)
   return [now, before, metro.pulls[step]?.by].flatMap((s) => (s ? [s.place] : []))
 }
 
@@ -364,6 +365,7 @@ export interface PlaceCopy {
   waits: Record<string, string>
   objects: Record<ObjectKind, (name: string) => string>
   collector: string
+  others: string
   inside: string
   cpu: string
   atOnce: (n: number) => string
@@ -384,7 +386,7 @@ export function placeText(p: Place, L: PlaceCopy): PlaceText {
   if (p.what === 'queue') return { name: L.states.runnable, number: '', below: L.forCore }
   const wait = L.waits[p.wait] ?? p.wait
   if (!p.object) return { name: wait || L.states.blocked, number: '', below: !wait || NAMED.includes(p.wait) ? L.unnamed : '' }
-  const name = laneName(p.object, L.collector)
+  const name = laneName(p.object, L)
   return { name, number: p.object.number, below: p.object.kind !== 'library' ? wait : name === L.collector ? '' : L.inside }
 }
 

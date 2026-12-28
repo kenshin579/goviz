@@ -21,7 +21,8 @@ export type Part = Span & { why: Why }
 
 // Hold is a time in which it was up to one goroutine when the run would end.
 export interface Hold {
-  lane: number // of the sequence
+  goId: number
+  lane: number // of the sequence, several goroutines can share it
   from: number // position on the track. In that step the one before woke or started it
   to: number
   parts: Part[]
@@ -36,6 +37,7 @@ export interface Critical {
   total: number // ns
   shares: { why: Why; ns: number }[] // of the total. Waits come last, the longest first
   held: Map<number, number> // ns, by lane
+  passed: Map<number, number> // how many goroutines the path goes through, by lane
   rows: number[] // lanes from top to bottom: those on the path, in the order it gets to them, then the others
   onPath: number // how many of the rows
 }
@@ -55,10 +57,10 @@ export function makeCritical(sum: TraceSummary, run: TraceSummary, view: TraceSu
   const goal = goalOf(run, track, seq)
   const holds = (goal ? walkBack(run, track, goal) : []).map(({ goId, from, to }, i, way): Hold => {
     const lane = seq.goroutine.get(goId)!
-    const before = seq.goroutine.get(way[i - 1]?.goId)
-    const parts = spansWithin(seq.spans.get(lane)!, from, to).map((s) => ({ ...s, why: why(s), to: Math.min(s.to, to) }))
+    const parts = spansWithin(seq.of.get(goId)!, from, to).map((s) => ({ ...s, why: why(s), to: Math.min(s.to, to) }))
     const mark = seq.marks[from] && towardsWoken(seq.marks[from]!)
-    return { lane, from, to, parts, link: mark && (mark.from === before ? mark : { ...mark, from: undefined }) }
+    const before = track.steps[from].event?.by === way[i - 1]?.goId
+    return { goId, lane, from, to, parts, link: mark && (before ? mark : { ...mark, from: undefined }) }
   })
 
   const spent = new Map<Why, number>()
@@ -70,13 +72,16 @@ export function makeCritical(sum: TraceSummary, run: TraceSummary, view: TraceSu
   const first = (w: Why) => (w === 'running' ? 0 : w === 'runnable' ? 1 : 2)
   const shares = [...spent].map(([w, ns]) => ({ why: w, ns })).filter((s) => s.ns > 0)
   shares.sort((a, b) => first(a.why) - first(b.why) || b.ns - a.ns)
-  const others = view.goroutines.map((g) => seq.goroutine.get(g.id)!).filter((lane) => !held.has(lane))
+  const passed = new Map<number, number>()
+  for (const goId of new Set(holds.map((h) => h.goId))) passed.set(seq.goroutine.get(goId)!, (passed.get(seq.goroutine.get(goId)!) ?? 0) + 1)
+  const others = [...new Set(view.goroutines.map((g) => seq.goroutine.get(g.id)!))].filter((lane) => !held.has(lane))
   return {
     holds,
     ending: goal?.ending ?? 'last',
     total: holds.length ? lasts(track, { from: holds[0].from, to: holds[holds.length - 1].to }) : 0,
     shares,
     held,
+    passed,
     rows: [...held.keys(), ...others],
     onPath: held.size,
   }
@@ -97,7 +102,7 @@ interface Goal {
 
 // goalOf is where to walk back from.
 function goalOf(run: TraceSummary, track: Track, seq: Sequence): Goal | null {
-  const spansOf = (goId: number) => seq.spans.get(seq.goroutine.get(goId)!) ?? []
+  const spansOf = (goId: number) => seq.of.get(goId) ?? []
   const root = run.goroutines[0]
   if (root && !track.stuck.includes(root.id)) {
     const spans = spansOf(root.id)
@@ -266,6 +271,10 @@ export interface Arrows {
   heads: { x: number; lane: number; down: number }[] // down is 1 or -1
 }
 
+// downTo is whether an arrow comes from above (1) or from below (-1). Within one row it comes
+// from below, and is only a head.
+export const downTo = (layout: CriticalLayout, from: number, to: number) => Math.sign(layout.y(to) - layout.y(from)) || -1
+
 // shaftEnd is where the line of an arrow ends: inside its head, which ends at the bar.
 export const shaftEnd = (layout: CriticalLayout, lane: number, down: number) => layout.y(lane) - down * (layout.bar / 2 + 4)
 
@@ -276,18 +285,21 @@ export function arrowsOf(c: Critical, layout: CriticalLayout, axis: Axis, lookOf
   const seen = new Set<string>()
   for (let i = 1; i < c.holds.length; i++) {
     const { link, lane, from } = c.holds[i]
+    const before = c.holds[i - 1].lane
     if (!link) continue
     const look = lookOf(link)
     if (!all.has(look)) all.set(look, { lines: [], heads: [] })
     const { lines, heads } = all.get(look)!
     const x = layout.x(axis(from))
-    const start = layout.y(c.holds[i - 1].lane)
-    const down = Math.sign(layout.y(lane) - start)
+    const start = layout.y(before)
+    const down = downTo(layout, before, lane)
     const end = link.from === undefined ? layout.y(lane) : shaftEnd(layout, lane, down)
     const [low, high] = [Math.min(start, end), Math.max(start, end)]
     const last = lines[lines.length - 1]
-    if (last && x - last.x < 0.5) last.ys = [Math.min(last.ys[0], low), Math.max(last.ys[1], high)]
-    else lines.push({ x, ys: [low, high] })
+    if (before !== lane) {
+      if (last && x - last.x < 0.5) last.ys = [Math.min(last.ys[0], low), Math.max(last.ys[1], high)]
+      else lines.push({ x, ys: [low, high] })
+    }
     const key = `${look} ${Math.round(x)} ${lane} ${down}`
     if (link.from === undefined || seen.has(key)) continue
     seen.add(key)
@@ -303,7 +315,11 @@ export function linkUnder(c: Critical, layout: CriticalLayout, axis: Axis, x: nu
   let best = -1
   let distance = NEAR
   for (let i = 1; i < c.holds.length; i++) {
-    const ends = [layout.y(c.holds[i - 1].lane), layout.y(c.holds[i].lane)]
+    const { lane, link } = c.holds[i]
+    const before = c.holds[i - 1].lane
+    if (before === lane && link?.from === undefined) continue
+    const below = before === lane ? layout.bar / 2 + NEAR : 0
+    const ends = [layout.y(before) + below, layout.y(lane) + below]
     const d = Math.abs(layout.x(axis(c.holds[i].from)) - x)
     if (d < distance && y >= Math.min(...ends) - NEAR && y <= Math.max(...ends) + NEAR) [best, distance] = [i, d]
   }

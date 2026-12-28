@@ -14,6 +14,7 @@
   import CodePanel from './components/CodePanel.svelte'
   import EventCaption from './components/EventCaption.svelte'
   import Transport from './components/Transport.svelte'
+  import GroupBar from './components/GroupBar.svelte'
   import Legend from './components/Legend.svelte'
   import EmptyState from './components/EmptyState.svelte'
   import SettingsPopup from './components/SettingsPopup.svelte'
@@ -22,7 +23,7 @@
   import { duration } from './lib/format'
   import { withColorWords } from './lib/i18n'
 
-  const { summary, path, runIndex, view, track, playing, sequence } = traceStore
+  const { summary, path, runIndex, view, track, playing } = traceStore
   const { dict, theme, sys, guide, picture, onboarded, cb } = prefs
   let error = ''
   let loading = false
@@ -42,9 +43,8 @@
   $: traceStore.setShowSystem($sys)
 
   $: runs = $summary?.runs ?? []
-  $: shown = $sequence ? $picture : ('timeline' as const)
   $: note = (i: number) => {
-    const { title, body } = $dict.tour(shown)[i]
+    const { title, body } = $dict.tour($picture)[i]
     return { title: `${title}.`, body: withColorWords(body, $dict, $cb) }
   }
 
@@ -167,24 +167,25 @@
     {/if}
     <div class="body">
       <div class="left">
-        <ViewTabs view={shown} />
+        <ViewTabs view={$picture} />
+        {#if $picture === 'sequence' || $picture === 'critical' || $picture === 'ring'}<GroupBar />{/if}
         <div class="picture" data-tour="picture">
-          {#if shown === 'sequence'}
+          {#if $picture === 'sequence'}
             {#if $guide === 'inline'}
               <div class="strip"><b>{$dict.seqStripT}</b>&nbsp;·&nbsp;{$dict.seqStripD}</div>
             {/if}
             <div class="fill"><SequenceCanvas /></div>
-          {:else if shown === 'metro'}
+          {:else if $picture === 'metro'}
             {#if $guide === 'inline'}
               <div class="strip"><b>{$dict.mtStripT}</b>&nbsp;·&nbsp;{$dict.mtStripD}</div>
             {/if}
             <div class="fill"><MetroCanvas /></div>
-          {:else if shown === 'critical'}
+          {:else if $picture === 'critical'}
             {#if $guide === 'inline'}
               <div class="strip"><b>{$dict.crStripT}</b>&nbsp;·&nbsp;{$dict.crStripD}</div>
             {/if}
             <div class="fill"><CriticalCanvas /></div>
-          {:else if shown === 'ring'}
+          {:else if $picture === 'ring'}
             {#if $guide === 'inline'}
               <div class="strip"><b>{$dict.rgStripT}</b>&nbsp;·&nbsp;{$dict.rgStripD}</div>
             {/if}
@@ -230,9 +231,9 @@
   {:else}
     <EmptyState loading={loading} on:sample={openSample} on:open={open} />
   {/if}
-  {#if $summary}<Legend view={shown} />{/if}
+  {#if $summary}<Legend view={$picture} />{/if}
   {#if tourOpen}
-    <GuideTour view={shown} on:done={finishTour} />
+    <GuideTour view={$picture} on:done={finishTour} />
   {/if}
 </main>
 

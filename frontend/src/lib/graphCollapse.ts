@@ -1,4 +1,4 @@
-import { goroutineLabel } from './format'
+import { goroutineLabel, times } from './format'
 import type { GraphNode, GraphLink } from './graphModel'
 import type { Goroutine, CausalEdge } from './types'
 import type { GoroutineGroup } from './grouping'
@@ -32,7 +32,7 @@ export function collapseGraph(
       for (const id of memberIds) remap.set(id, superId)
       nodes.push({
         id: superId,
-        label: `${group.name} ×${group.members.length}`,
+        label: `${group.name} ${times(group.members.length)}`,
         group: { key: group.key, name: group.name, count: group.members.length, memberIds },
       })
     } else {

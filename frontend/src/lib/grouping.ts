@@ -6,8 +6,9 @@ export interface GoroutineGroup {
   members: Goroutine[] // 1 = solo (no header); 2+ = a real group (header)
 }
 
-// Groups with more members than this start out closed. Thousands of lanes help nobody.
-const MAX_OPEN = 50
+// Groups with more members than this start out closed. That is about as many lanes of the
+// sequence as fit in two windows, and thousands help nobody.
+const MAX_OPEN = 24
 
 // groupGoroutines buckets goroutines that share a label into one group, preserving
 // first-appearance order; their members keep input order. A goroutine without a label, or
@@ -41,4 +42,35 @@ export function stillClosed(closed: Set<string>, before: Goroutine[], after: Gor
 // bigGroups lists the keys of the groups that start out closed.
 export function bigGroups(goroutines: Goroutine[]): string[] {
   return groupGoroutines(goroutines).flatMap((g) => (g.members.length > MAX_OPEN ? g.key : []))
+}
+
+// Bundle is goroutines that are shown as one. group is the key of what they have in common,
+// and "" for those that are only left over.
+export interface Bundle {
+  group: string
+  name: string
+  members: Goroutine[]
+}
+
+// bundlesOf says which goroutines are shown as one: the closed groups, and as many more as it
+// takes until no more than most things are left. The biggest go first. When there are still too
+// many, those in which the least happens go together, but never the first one. busy is how much
+// happens in a goroutine.
+export function bundlesOf(goroutines: Goroutine[], closed: Set<string>, most: number, busy: (id: number) => number): Bundle[] {
+  const groups = groupGoroutines(goroutines)
+  const shut = new Set(groups.filter((g) => g.members.length > 1 && closed.has(g.key)))
+  let things = groups.reduce((n, g) => n + (shut.has(g) ? 1 : g.members.length), 0)
+  for (const g of [...groups].sort((a, b) => b.members.length - a.members.length)) {
+    if (things <= most || g.members.length < 2) break
+    if (shut.has(g)) continue
+    shut.add(g)
+    things -= g.members.length - 1
+  }
+  const bundle = (g: GoroutineGroup): Bundle => ({ group: g.key, name: g.name, members: g.members })
+  if (things <= most) return [...shut].map(bundle)
+  const [first, ...others] = groups
+  const much = new Map(others.map((g) => [g, g.members.reduce((n, m) => n + busy(m.id), 0)]))
+  const kept = new Set([first, ...others.sort((a, b) => much.get(b)! - much.get(a)!).slice(0, most - 2)])
+  const left = groups.filter((g) => !kept.has(g)).flatMap((g) => g.members)
+  return [...[...shut].filter((g) => kept.has(g)).map(bundle), { group: '', name: '', members: left }]
 }

@@ -4,13 +4,17 @@
   import { traceStore } from '../stores/trace'
   import { prefs } from '../stores/prefs'
   import { axisOf, stepsWithin } from '../lib/axis'
-  import { labelsOf } from '../lib/format'
-  import { laneName, type Lane } from '../lib/lanes'
-  import { HEAD, ROW, focusOn, headerLines, labelOf, layoutOf, markAt, pathOf, revealAcross, spanAt, touches, type Mark, type Span } from '../lib/sequence'
+  import { countsAt, riverOf } from '../lib/crowd'
+  import { labelParts, labelsOf, times } from '../lib/format'
+  import { laneKey, laneName, type Lane } from '../lib/lanes'
+  import {
+    HEAD, ROW, focusOn, headerLines, labelOf, layoutOf, markAt, membersAt, pathOf, revealAcross, spanAt, touches,
+    type Mark, type Span,
+  } from '../lib/sequence'
   import { timeAt } from '../lib/steps'
-  import { markTooltip, spanTooltip } from '../lib/tooltip'
+  import { crowdTooltip, markTooltip, spanTooltip } from '../lib/tooltip'
   import { stepper } from '../lib/wheel'
-  import { penOf, sized } from './pen'
+  import { penOf, RIVER, riverOn, sized, writeCounts } from './pen'
 
   const { view, summary, track, sequence, step, playing, selected } = traceStore
   const { dict, palette, pace } = prefs
@@ -21,6 +25,7 @@
   const SHADE = 28 // pixels, at an edge where there is more
   const TIP = 6 // pixels, between the tip of an arrow and the middle of its lane
   const STUB = 20 // pixels, for an arrow or a line that does not reach another lane
+  const WIDE = 60 // pixels, half of how wide the picture of a crowd gets
 
   let box: HTMLDivElement
   let canvas: HTMLCanvasElement
@@ -28,8 +33,10 @@
   let height = 0
   let left = 0 // how far it is scrolled sideways
   let tip: { text: string; x: number; y: number } | null = null
+  let tags: { goId: number; from: number; to: number; y: number }[] = [] // the numbers of goroutines that share a lane
 
   $: labels = labelsOf($summary?.goroutines ?? [])
+  $: numbers = new Map(($summary?.goroutines ?? []).map((g) => [g.id, labelParts(g)[1]]))
   $: axis = $track ? axisOf($track, $pace) : (p: number) => p
   $: focus = $sequence ? focusOn($sequence, $selected) : null
   $: layout = layoutOf($sequence?.list.length ?? 0, { width, height }, $line)
@@ -37,11 +44,15 @@
   $: void [layout, axis, left, $sequence, $step, focus, $dict, $palette], draw()
   $: follow($step, $sequence, width)
   $: if (focus && width) show([focus.lane], focus.lane)
-  $: if ($playing || $step >= 0) tip = null
+  $: void [$playing, $step, $sequence], (tip = null)
 
   // follow scrolls sideways to the lanes of the current step, at the start to the goroutine
   // everything began with.
+  let before: typeof $sequence = null
   function follow(k: number, seq: typeof $sequence, room: number) {
+    const other = seq !== before
+    before = seq
+    if (other && focus) return // in another picture what was picked goes first
     const own = seq?.goroutine.get($track?.steps[k]?.event?.goId ?? $view?.goroutines[0]?.id ?? 0)
     if (!seq || own === undefined || !room) return
     const mark = seq.marks[k]
@@ -53,10 +64,11 @@
     if (typeof to === 'number') box.scrollTo({ left: to, behavior: calm || ($playing && $pace === 'time') ? 'auto' : 'smooth' })
   }
 
-  const nameOf = (lane: Lane) => laneName(lane, $dict.collector)
+  const nameOf = (lane: Lane) => laneName(lane, $dict)
   // fullName is what the lane is called where there is room.
   function fullName(lane: Lane): string {
     if (lane.goId !== undefined) return labels.get(lane.goId) ?? ''
+    if (lane.count) return `${nameOf(lane)} ${lane.number}`
     return $dict.objects[lane.kind ?? 'channel'](nameOf(lane)) + (lane.number && ` ${lane.number}`)
   }
 
@@ -125,6 +137,30 @@
       ctx.fillRect(L.x(i) - thick / 2, top, thick, bottom - top)
     })
 
+    // How many of those that share a lane wait. The more, the wider.
+    const river = (i: number, crowd: Parameters<typeof riverOf>[0]) => {
+      const n = Math.ceil(bottom - top)
+      if (n <= 0) return
+      const half = Math.min(WIDE, L.lane * 0.4)
+      const parts = riverOf(crowd, axis, L.row(top), L.row(top + n), n)
+      const alpha = !focus || focus.bright.has(i) ? 1 : P.ghost
+      for (const { part, state, alpha: strong } of RIVER) {
+        const shape = riverOn(parts, part, L.x(i), top, half)
+        ctx.fillStyle = P.state[state]
+        for (const [from, to, later] of [[top, now, 1], [now, bottom, LATER]] as const) {
+          if (to <= from) continue
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(left, from, width, to - from)
+          ctx.clip()
+          ctx.globalAlpha = strong * alpha * later
+          ctx.fill(shape)
+          ctx.restore()
+        }
+      }
+    }
+    for (const [i, crowd] of seq.crowds) if (inSight(i)) river(i, crowd)
+
     // What every goroutine does.
     const bar = (x: number, span: Span, from: number, to: number, alpha: number) => {
       const y0 = Math.max(top, from)
@@ -156,10 +192,11 @@
 
     // Where the recording begins and ends, and who still waits then.
     const last = rowY(count)
-    for (const i of seq.stuck) {
+    for (const [i, many] of seq.stuck) {
       if (!inSight(i) || last < HEAD || last > height + 5) continue
       const alpha = (!focus || focus.bright.has(i) ? 1 : P.ghost) * ($step < count - 1 ? LATER : 1)
       cross(P.state.blocked, alpha, L.x(i), last)
+      if (seq.crowds.has(i)) label(times(many), L.x(i) + 12, last, 'left', false, alpha)
     }
     ctx.font = `500 11px ${SANS}`
     for (const [y, text, off] of [[rowY(0), $dict.atStart, -9], [last, $dict.atEnd, 14]] as const) {
@@ -214,10 +251,39 @@
       if (xs.length === 1) beside()
       else if (text) label(text, m.via === undefined ? (xs[0] + xs[1]) / 2 : L.x(m.via), y - (xs.length === 3 ? 14 : 12), 'center', current, alpha)
     }
+    // Who of those that share a lane a step is about.
+    tags = []
+    const who = (goId: number, lane: number) => (seq.list[lane].name && numbers.get(goId)) || labels.get(goId) || ''
+    const drawMembers = (k: number, m: Mark | null, current: boolean) => {
+      for (const { lane, ids } of membersAt(seq, t.steps[k].event)) {
+        const x = L.x(lane)
+        // Where the arrow is not.
+        const others = m ? pathOf(m).filter((other) => other !== lane) : []
+        const side = others.length ? (others[0] > lane ? -1 : 1) : m ? (x + STUB + 90 > L.width ? 1 : -1) : 1
+        ctx.font = `${current ? 700 : 500} 11px ${MONO}`
+        ctx.textAlign = 'left'
+        const texts = ids.map((id) => who(id, lane))
+        const wide = ctx.measureText(texts.join(' → ')).width
+        let at = side > 0 ? x + 9 : x - 9 - wide
+        const alpha = (!focus || focus.bright.has(lane) ? 1 : P.ghost) * (k <= $step ? 1 : LATER)
+        ctx.globalAlpha = 0.7 * alpha
+        ctx.fillStyle = P.canvasBg
+        ctx.fillRect(at - 2, rowY(k) - 7, wide + 4, 14)
+        ctx.globalAlpha = alpha
+        ctx.fillStyle = current ? P.ring : P.muted
+        ctx.fillText(texts.join(' → '), at, rowY(k) + 0.5)
+        texts.forEach((text, i) => {
+          const to = at + ctx.measureText(text).width
+          tags.push({ goId: ids[i], from: at - 3, to: to + 3, y: rowY(k) })
+          at = to + ctx.measureText(' → ').width
+        })
+      }
+    }
     const [first, end] = stepsWithin(count, axis, L.row(HEAD) - 1, L.row(height) + 1)
     for (let k = first; k < end; k++) {
       const m = seq.marks[k]
       if (m && k !== $step) drawMark(m, false)
+      if ($pace === 'event' && k !== $step && k !== $step + 1) drawMembers(k, m, false) // below the line the counts take the room
       const e = t.steps[k].event
       const lane = e?.kind === 'end' ? seq.goroutine.get(e.goId) : undefined
       if (lane === undefined) continue
@@ -228,6 +294,11 @@
     stroke(P.accent, 1.2, 0.9, [left, now], [left + width, now])
     const current = seq.marks[$step]
     if (current) drawMark(current, true)
+    drawMembers($step, current, true)
+    // How many of those that share a lane are in which state now.
+    for (const [i, crowd] of seq.crowds) {
+      if (inSight(i)) writeCounts(ctx, P, countsAt(crowd, $line, axis), L.x(i), now + 12, !focus || focus.bright.has(i) ? 1 : P.ghost, 0, L.width)
+    }
 
     // The names stay on top.
     ctx.globalAlpha = 1
@@ -261,11 +332,14 @@
     const r = canvas.getBoundingClientRect()
     return [e.clientX - r.left + left, e.clientY - r.top]
   }
+  const tagOn = (x: number, y: number) => tags.find((t) => x >= t.from && x <= t.to && Math.abs(t.y - y) <= 8)
   const stepOn = (x: number, y: number) => ($sequence && y > HEAD ? markAt($sequence, layout, axis, x, y) : null)
 
   function onClick(e: MouseEvent) {
     if (!$sequence) return
     const [x, y] = pointOf(e)
+    const tag = y > HEAD ? tagOn(x, y) : null
+    if (tag) return traceStore.select(laneKey(tag.goId))
     const k = stepOn(x, y)
     if (k !== null) return traceStore.seek(k)
     const lane = $sequence.list[layout.laneAt(x)]
@@ -283,6 +357,8 @@
     const seq = $sequence!
     const objects = $view!.objects ?? []
     const objectOf = (o: number | undefined) => (o ? (objects[o] ?? null) : null)
+    const tag = y > HEAD ? tagOn(x, y) : null
+    if (tag) return `${labels.get(tag.goId)}\n${$dict.takeOut}`
     const k = stepOn(x, y)
     if (k !== null) {
       const e = $track!.steps[k].event!
@@ -291,7 +367,9 @@
     const i = layout.laneAt(x)
     const lane = seq.list[i]
     if (!lane) return ''
-    const span = y > HEAD && lane.goId !== undefined ? spanAt(seq, i, axis, layout.row(y)) : null
+    const crowd = seq.crowds.get(i)
+    if (y > HEAD && crowd) return crowdTooltip(fullName(lane), countsAt(crowd, layout.row(y), axis), $dict)
+    const span = y > HEAD && !lane.kind ? spanAt(seq.spans.get(i), axis, layout.row(y)) : null
     if (!span) return fullName(lane)
     return spanTooltip(fullName(lane), span, objectOf(span.event?.object), timeAt($track!, span.to) - timeAt($track!, span.from), $dict)
   }
