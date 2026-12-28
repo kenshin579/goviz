@@ -65,6 +65,10 @@
   }
   const open = () => get(OpenTraceDialog, show)
   const openExample = (id: string) => get(() => LoadExample(id), show)
+  async function pickExample(list: HTMLSelectElement) {
+    await openExample(list.value)
+    list.value = $example // still the one before when it could not be opened
+  }
   const pickFolder = () =>
     get(
       () => PickSourceFolder($path),
@@ -127,7 +131,7 @@
       {#if $example}
         <label class="pick">
           {$dict.example}
-          <select value={$example} disabled={loading} on:change={(e) => openExample(e.currentTarget.value)}>
+          <select value={$example} disabled={loading} on:change={(e) => pickExample(e.currentTarget)}>
             {#each EXAMPLES as id}<option value={id}>{$dict.examples[id][0]}</option>{/each}
           </select>
         </label>

@@ -14,10 +14,12 @@
   // How to record a trace of one's own.
   const COMMANDS = { ownTest: 'go test -trace trace.out .', ownServer: 'curl -o trace.out localhost:6060/debug/pprof/trace' } as const
   let copied = ''
+  let copiedFor: ReturnType<typeof setTimeout>
   async function copy(command: string) {
     if (!(await ClipboardSetText(command))) return
     copied = command
-    setTimeout(() => (copied = ''), 1500)
+    clearTimeout(copiedFor)
+    copiedFor = setTimeout(() => (copied = ''), 1500)
   }
 
   // Static preview of the sequence: three lanes, with states from top to bottom in pixels.
