@@ -27,6 +27,17 @@
   ]
   const HANDED = ['M74 16V34M71 29l3 6 3-6', 'M118 41V59M115 54l3 6 3-6', 'M176 66V24M173 29l3-6 3 6']
 
+  // Static preview of the 3D view: five pillars with states from top to bottom in pixels, those
+  // in front last, and the wake-ups between them.
+  const RING: { x: number; y: number; wide: number; spans: [from: number, to: number, state: 'running' | 'runnable' | 'blocked'][] }[] = [
+    { x: 91, y: 9, wide: 3, spans: [[0, 10, 'running'], [10, 31, 'blocked'], [31, 44, 'running'], [44, 52, 'blocked']] },
+    { x: 147, y: 11, wide: 3, spans: [[3, 16, 'blocked'], [16, 22, 'runnable'], [22, 36, 'running'], [36, 50, 'blocked']] },
+    { x: 48, y: 21, wide: 4, spans: [[3, 22, 'blocked'], [22, 40, 'running'], [40, 52, 'runnable']] },
+    { x: 171, y: 25, wide: 4, spans: [[4, 24, 'running'], [24, 40, 'blocked'], [40, 52, 'running']] },
+    { x: 104, y: 33, wide: 5, spans: [[4, 12, 'runnable'], [12, 30, 'running'], [30, 42, 'blocked'], [42, 52, 'running']] },
+  ]
+  const CROSSING = ['M171 34L149 28', 'M171 47L94 40', 'M104 47L51 43']
+
   // Static preview of the code panel.
   const CODE: { no: number; text: string; lit?: 'by' | 'at'; who?: string }[] = [
     { no: 11, text: 'for i := range 9 {' },
@@ -92,13 +103,27 @@
         <div class="card-desc">{$dict.card3Desc}</div>
       </div>
       <div class="card">
+        <svg viewBox="0 0 220 96" class="mini-map" aria-hidden="true">
+          {#each [72, 21] as y}<ellipse cx="110" cy={y} rx="62" ry="14" style="fill:none;stroke:{$palette.muted};opacity:0.45" />{/each}
+          {#each RING as { x, y, wide, spans }, i}
+            {#if i === 3}{#each CROSSING as d}<path {d} style="stroke:{$palette.category.channel};stroke-width:1.8" />{/each}{/if}
+            {#each spans as [from, to, state]}
+              {@const w = state === 'blocked' ? 1.4 : wide}
+              <rect x={x - w / 2} y={y + from} width={w} height={to - from} style="fill:{$palette.state[state]}" />
+            {/each}
+          {/each}
+        </svg>
+        <div class="card-title">{$dict.card4Title}</div>
+        <div class="card-desc">{$dict.card4Desc}</div>
+      </div>
+      <div class="card">
         <div class="mini-code" aria-hidden="true">
           {#each CODE as line}
             <div class="mini-row {line.lit ?? ''}"><i>{line.no}</i><span>{line.text}</span>{#if line.who}<b>{line.who}</b>{/if}</div>
           {/each}
         </div>
-        <div class="card-title">{$dict.card4Title}</div>
-        <div class="card-desc">{$dict.card4Desc}</div>
+        <div class="card-title">{$dict.card5Title}</div>
+        <div class="card-desc">{$dict.card5Desc}</div>
       </div>
     </div>
     <div class="actions">
@@ -116,11 +141,11 @@
 <style>
   .empty-rich { flex: 1; display: flex; word-break: keep-all; padding: 24px; overflow: auto; }
   /* margin:auto centers like align-items:center, but keeps the top reachable in a short window */
-  .col { margin: auto; max-width: 1000px; display: flex; flex-direction: column; gap: 22px; text-align: left; }
+  .col { margin: auto; max-width: 1180px; display: flex; flex-direction: column; gap: 22px; text-align: left; }
   .logo { display: block; margin-bottom: 16px; }
   .title { font-size: 22px; font-weight: 600; color: var(--strong); }
   .desc { font-size: 13.5px; color: var(--muted); margin-top: 6px; line-height: 1.55; text-wrap: pretty; }
-  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
   .card { min-width: 0; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
   .mini-seq { width: 100%; height: 96px; display: block; }
   .mini-seq text { font: 600 9px system-ui, sans-serif; text-anchor: middle; fill: var(--text); }

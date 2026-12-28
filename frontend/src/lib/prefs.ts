@@ -5,7 +5,7 @@ import type { Pace } from './playback'
 export type Lang = 'en' | 'ko'
 export type Theme = 'dark' | 'light'
 export type GuideVariant = 'tour' | 'callouts' | 'inline'
-export const VIEWS = ['sequence', 'metro', 'critical', 'timeline'] as const
+export const VIEWS = ['sequence', 'metro', 'critical', 'ring', 'timeline'] as const
 export type ViewKind = (typeof VIEWS)[number]
 
 export interface Prefs {

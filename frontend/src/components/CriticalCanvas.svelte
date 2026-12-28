@@ -9,9 +9,8 @@
     type Critical, type CriticalLayout,
   } from '../lib/critical'
   import { cutText, duration, labelsOf, type IntervalState } from '../lib/format'
-  import { laneName } from '../lib/lanes'
   import { bring } from '../lib/reveal'
-  import { focusOn, spanAt, touches, type Focus, type Mark, type Sequence, type Span } from '../lib/sequence'
+  import { focusOn, linkName, spanAt, touches, type Focus, type Mark, type Sequence, type Span } from '../lib/sequence'
   import { markTooltip, spanTooltip } from '../lib/tooltip'
   import type { EdgeCategory } from '../lib/types'
   import { stepper } from '../lib/wheel'
@@ -149,7 +148,7 @@
       }
       const { link } = h
       if (i && link && link.from !== undefined && Math.max(free, before) > 24) {
-        const text = linkName(link)
+        const text = linkName($sequence!, link, D.collector)
         const wide = measure(text, NOTE) + 12
         const side = !text ? 0 : free >= wide ? 1 : before >= wide ? -1 : 0
         const y = L.y(h.lane) - (Math.sign(L.y(h.lane) - L.y(c.holds[i - 1].lane)) * L.row) / 2
@@ -172,13 +171,6 @@
     // What is behind the names of the times and above the rows can not be seen.
     const to = box && bring(around(ends), around([L.y(own)]), box.scrollTop, height - HEAD - FOOT, L.height - HEAD - FOOT)
     if (typeof to === 'number') box.scrollTo({ top: to, behavior: calm || ($playing && $pace === 'time') ? 'auto' : 'smooth' })
-  }
-
-  // linkName is what a wake-up went through.
-  function linkName(m: Mark): string {
-    if (m.kind === 'start') return 'go'
-    const lane = m.via === undefined ? null : $sequence!.list[m.via]
-    return lane ? laneName(lane, $dict.collector) + (lane.number && ` ${lane.number}`) : ''
   }
 
   function draw() {

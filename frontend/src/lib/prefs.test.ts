@@ -48,7 +48,7 @@ describe('loadPrefs', () => {
     expect(p.guide).toBe('tour')
     expect(p.pace).toBe('event')
     expect(p.picture).toBe('sequence')
-    expect(VIEWS).toEqual(['sequence', 'metro', 'critical', 'timeline'])
+    expect(VIEWS).toEqual(['sequence', 'metro', 'critical', 'ring', 'timeline'])
     for (const v of VIEWS) expect(loadPrefs(fakeStorage({ [KEYS.picture]: v }), 'en').picture).toBe(v)
     expect(loadPrefs(null, 'en').lang).toBe('en')
   })

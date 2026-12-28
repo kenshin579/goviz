@@ -1,6 +1,6 @@
 import { stepsWithin, type Axis } from './axis'
 import { cutText, type IntervalState } from './format'
-import { makeLanes, sentBack, type Lanes } from './lanes'
+import { laneName, makeLanes, sentBack, type Lanes } from './lanes'
 import { categoryOf, waitKind } from './objects'
 import { bring } from './reveal'
 import { positionAt, type Step, type Track } from './steps'
@@ -159,7 +159,24 @@ export function markAt(seq: Sequence, layout: Layout, axis: Axis, x: number, y: 
 
 // spanAt is what a goroutine did at a row, or null.
 export function spanAt(seq: Sequence, lane: number, axis: Axis, row: number): Span | null {
-  return seq.spans.get(lane)?.find((s) => axis(s.from) <= row && row < axis(s.to)) ?? null
+  const spans = seq.spans.get(lane) ?? []
+  let lo = 0
+  let hi = spans.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (axis(spans[mid].from) <= row) lo = mid + 1
+    else hi = mid
+  }
+  const last = spans[lo - 1] // that began before
+  return last && row < axis(last.to) ? last : null
+}
+
+// linkName is what a wake-up or a wait went through, "" when unknown. collector is what to call
+// the garbage collector.
+export function linkName(seq: Sequence, m: Mark, collector: string): string {
+  if (m.kind === 'start') return 'go'
+  const lane = m.via === undefined ? null : seq.list[m.via]
+  return lane ? laneName(lane, collector) + (lane.number && ` ${lane.number}`) : ''
 }
 
 // Focus is what stays bright when one lane is picked: that lane and all arrows from or to it.

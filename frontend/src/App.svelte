@@ -9,6 +9,7 @@
   import SequenceCanvas from './components/SequenceCanvas.svelte'
   import MetroCanvas from './components/MetroCanvas.svelte'
   import CriticalCanvas from './components/CriticalCanvas.svelte'
+  import RingCanvas from './components/RingCanvas.svelte'
   import ViewTabs from './components/ViewTabs.svelte'
   import CodePanel from './components/CodePanel.svelte'
   import EventCaption from './components/EventCaption.svelte'
@@ -183,6 +184,11 @@
               <div class="strip"><b>{$dict.crStripT}</b>&nbsp;·&nbsp;{$dict.crStripD}</div>
             {/if}
             <div class="fill"><CriticalCanvas /></div>
+          {:else if shown === 'ring'}
+            {#if $guide === 'inline'}
+              <div class="strip"><b>{$dict.rgStripT}</b>&nbsp;·&nbsp;{$dict.rgStripD}</div>
+            {/if}
+            <div class="fill"><RingCanvas /></div>
           {:else}
             <section class="timeline">
               {#if $guide === 'inline'}
