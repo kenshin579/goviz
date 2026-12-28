@@ -3,6 +3,7 @@ import type { OpenedTrace, TraceSummary } from '../lib/types'
 import { runView } from '../lib/view'
 import { makeTrack, positionAt, stepAt, timeAt, type Track } from '../lib/steps'
 import { codeModel, type CodeModel } from '../lib/code'
+import { makeCritical, type Critical } from '../lib/critical'
 import { bigGroups, stillClosed } from '../lib/grouping'
 import { goroutineOf, laneCount, laneKey, MAX_LANES } from '../lib/lanes'
 import { makeMetro, type Metro } from '../lib/metro'
@@ -22,6 +23,7 @@ export interface TraceStore {
   code: Readable<CodeModel | null>
   sequence: Readable<Sequence | null> // null when it would have too many lanes
   metro: Readable<Metro | null> // the same as a map
+  critical: Readable<Critical | null> // and why it took that long
   position: Readable<number> // on the track. The playhead and the step follow from it
   playhead: Readable<number>
   step: Readable<number>
@@ -77,6 +79,7 @@ export function createTraceStore(how: PlaybackPrefs = { loop: () => false, pace:
   const code = derived([run, track], ([r, t]) => (r && t ? codeModel(r, t) : null))
   const sequence = derived([view, track], ([v, t]) => (v && t && laneCount(v, t) <= MAX_LANES ? makeSequence(v, t) : null))
   const metro = derived([run, view, track, sequence], ([r, v, t, s]) => (r && v && t && s ? makeMetro(r, v, t, s) : null))
+  const critical = derived([summary, run, view, track, sequence], ([o, r, v, t, s]) => (o && r && v && t && s ? makeCritical(o, r, v, t, s) : null))
   const playhead = derived([track, position], ([t, p]) => (t ? timeAt(t, p) : 0))
   const step = derived([track, position], ([t, p]) => (t ? stepAt(t, p) : 0))
 
@@ -118,6 +121,7 @@ export function createTraceStore(how: PlaybackPrefs = { loop: () => false, pace:
     code,
     sequence,
     metro,
+    critical,
     position,
     playhead,
     step,

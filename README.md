@@ -14,6 +14,7 @@ The inspiration, [divan/gotrace](https://github.com/divan/gotrace), made gorouti
 
 - **Sequence** — every goroutine, channel and lock is a vertical line, and time runs down. An arrow shows which way a value or a signal went, through the channel or lock in between, and a dot marks the goroutine it woke. Lanes are put in an order that keeps the arrows short. A goroutine that never woke ends in a red ✕, so a leak is hard to miss. Click an arrow to go to that event.
 - **Metro map** — every goroutine is a line, and time runs to the right. A line moves between bands: the CPU, the queue for it, and every channel or lock somebody waits for. Where lines pile up, goroutines queue; the number beside the name of a band says how many are there now. Click a line or the name of a band to focus on it.
+- **Critical path** — why it took this long. From the end it walks back, always to the goroutine that woke the next one, and the solid path that comes out is what the time went by with. The line above the picture adds it up: running, waiting for a core, asleep, waiting for the network. What was not on the path is faint. Click an arrow to go to that event.
 - **Timeline** — one lane per goroutine; colored segments for running / runnable / blocked state; hover an interval to see its block reason and what it waited for, by the name your code gives it (e.g. `chan receive · channel jobs`).
 - **Live graph** — goroutines as nodes colored by their state *at the current playhead*, connected by inferred causal edges; edges light up when they fire near the playhead. Hover an edge to see which channels or locks it goes through.
 - **Source code** — the lines of the current event light up: the one that woke somebody in green, the one that was waiting in blue. Names at the right of a line are the goroutines that wait there now. Click a line to go to its next event. Functions in which nothing happened are folded.
@@ -39,13 +40,19 @@ On the left is the **sequence**: green while a goroutine runs, gray while it wai
 
 The second tab shows the same moment on the **metro map**: `work 2` and `work 3` both wait for the lock `mu`, while `work 1`, which has it, sleeps. The white line is the current wake-up, from the goroutine that did it to where the other one waited. How many lines are in the band of the CPU says how many goroutines ran at once, not on which core. Waits that have no name, because the source leaves a doubt, share a band that says so.
 
+![Why the sample takes 3 ms: the critical path](docs/images/critical.png)
+
+The third tab shows the **critical path**, always in real time: why the sample takes 3 ms. `work 1`, `work 2` and `work 3` take turns with the lock `mu` and sleep while they have it, so nearly all of the time is theirs. `produce` and `consume` are busy as well, but the end never waited for them. An arrow goes from who woke to who was woken, and beside a name is how long it was up to that goroutine. When the first goroutine still waits at the end, as in a server, the path leads back from the goroutine that ran last.
+
 ![The same moment as a timeline and a graph](docs/images/hybrid-view.png)
 
-The third tab shows it as a **timeline**, with one lane per goroutine, grouped by what the goroutines are called (`work ×3`) and annotated with user tasks and regions. Below it is the **live graph**: each goroutine is a node colored by its state *at the playhead*, and an edge lights up (blue = channel, orange = mutex) when one goroutine unblocks another. It is also the view for runs with more than about a hundred goroutines, which are too many for the other two.
+The fourth tab shows it as a **timeline**, with one lane per goroutine, grouped by what the goroutines are called (`work ×3`) and annotated with user tasks and regions. Below it is the **live graph**: each goroutine is a node colored by its state *at the playhead*, and an edge lights up (blue = channel, orange = mutex) when one goroutine unblocks another. It is also the view for runs with more than about a hundred goroutines, which are too many for the other three.
 
 ## Honest limitations
 
 The Go execution trace records *that* one goroutine unblocked another and *why it was blocked* (channel, mutex, …), but it does **not** record channel identities or transferred values. GoViz works out which channel or lock it was from your **source code**: it reads the lines where a goroutine waits and where it is woken, and follows the variables to where they come from. So causal edges and names are **inferred**, and the UI says so. When the source leaves a doubt, there is no name rather than a wrong one. Different things with the same name get numbers (`reply #1`, `reply #2`); without a number they may be one and the same.
+
+The critical path follows those wake-ups. It says what the end waited for in this one run: make something on it faster, and another path may turn out to be the longest. Work that is not on it can still take a core from what is.
 
 Code and names need the source as it was when the program was built. For a trace from another machine, or from a program built with `-trimpath`, GoViz asks for the folder that has the source. Without it the trace still opens, with line numbers only. A file that has changed since then is marked, and its lines may be off.
 
@@ -108,4 +115,4 @@ See [CLAUDE.md](CLAUDE.md) for architecture details and contributor conventions.
 
 ## Status
 
-The sequence, the metro map, the timeline with the graph, and the code panel work with any trace. Next are more ways to look at the same events, and a better view of traces with hundreds of goroutines.
+The sequence, the metro map, the critical path, the timeline with the graph, and the code panel work with any trace. Next are more ways to look at the same events, and a better view of traces with hundreds of goroutines.

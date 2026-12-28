@@ -1,5 +1,5 @@
 // A small trace for tests: main starts send, waits for its value and gets it.
-import type { Goroutine, TraceEvent, TraceSummary } from './types'
+import type { Goroutine, Op, TraceEvent, TraceSummary } from './types'
 
 export const MAIN_GO = `package main
 
@@ -57,4 +57,30 @@ export function handoff(): TraceSummary {
     files: [{ path: '/app/main.go', text: MAIN_GO }],
     runs: [{ name: '', goroutines: [1, 2], start: 100, end: 200 }],
   }
+}
+
+const OPS: Op[] = ['send', 'receive', 'select', 'lock', 'wait', 'sleep']
+
+// Goroutines 1 to n do what script says, one event after another. "2 block jobs receive"
+// blocks goroutine 2, "2 wake 1" is woken by goroutine 1. From one event to the next it takes
+// 10 ns, or as many as it says in front: "+50 1 run".
+export function play(n: number, ...script: string[]): TraceSummary {
+  const objects: TraceSummary['objects'] = [{ kind: 'channel', name: '' }]
+  const waits = new Map<number, Partial<TraceEvent>>()
+  let time = 0
+  const events = script.map((line): TraceEvent => {
+    const [, ns, id, kind, a, b] = /^(?:\+(\d+) )?(\d+) (\w+)(?: (\S+))?(?: (\w+))?$/.exec(line)!
+    const goId = Number(id)
+    const e = { time: (time += Number(ns ?? 10)), kind: kind as TraceEvent['kind'], goId }
+    if (kind === 'run') return { ...e, state: 'running', proc: 0 }
+    if (kind === 'create') return { ...e, state: 'runnable', by: Number(a) || undefined }
+    if (kind === 'end') return e
+    if (kind === 'wake') return { ...e, ...waits.get(goId), state: 'runnable', by: Number(a) || undefined, byOp: b as TraceEvent['byOp'] }
+    let object = objects.findIndex((o) => o.name === a)
+    if (a && a !== '?' && object < 0) object = objects.push({ kind: a.startsWith('mu') ? 'mutex' : a.startsWith('lib') ? 'library' : 'channel', name: a }) - 1
+    waits.set(goId, { object: a === '?' ? undefined : object, op: OPS.find((op) => op === b), reason: b })
+    return { ...e, state: 'blocked', ...waits.get(goId) }
+  })
+  const goroutines = Array.from({ length: n }, (_, i) => goroutine(i + 1, { label: i ? 'w' : 'main', nth: i }))
+  return { startTime: 0, endTime: time + 10, goroutines, edges: [], events, objects, runs: [] }
 }

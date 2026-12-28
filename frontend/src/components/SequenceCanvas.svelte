@@ -9,6 +9,7 @@
   import { HEAD, ROW, focusOn, headerLines, labelOf, layoutOf, markAt, pathOf, revealAcross, spanAt, touches, type Mark, type Span } from '../lib/sequence'
   import { timeAt } from '../lib/steps'
   import { markTooltip, spanTooltip } from '../lib/tooltip'
+  import { stepper } from '../lib/wheel'
   import { penOf, sized } from './pen'
 
   const { view, summary, track, sequence, step, playing, selected } = traceStore
@@ -296,13 +297,11 @@
   }
 
   // Scrolling goes from step to step, as far as the picture moves.
-  let scrolled = 0
+  const stepsOf = stepper()
   function onWheel(e: WheelEvent) {
     if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || e.ctrlKey) return
     e.preventDefault()
-    scrolled += e.deltaMode === 1 ? e.deltaY * ROW : e.deltaY
-    const steps = Math.trunc(scrolled / ROW)
-    scrolled -= steps * ROW
+    const steps = stepsOf(e, e.deltaY, ROW)
     if (steps) traceStore.nudge(steps)
   }
 
