@@ -82,6 +82,15 @@ describe('makeCritical', () => {
     expect(build(play(2, ...script), [1]).spent).toEqual({ running: 20, runnable: 10, timer: 90 }) // it is of a library
   })
 
+  it('does not say that the one before started what a library did', () => {
+    const sum = play(3, '1 run', '1 block ctx receive', '3 run', '+70 2 create 3', '2 run', '1 wake 2 cancel', '1 run', '1 end')
+    for (const view of [undefined, sum]) { // also when 3, which is of the library, is shown
+      const { c, way } = build(sum, [1, 2], view)
+      expect(way).toEqual(['1: 0-3', '2: 3-5', '1: 5-7'])
+      expect(c.holds.map((h) => h.link && [h.link.kind, h.link.from])).toEqual([null, ['start', undefined], ['wake', c.holds[1].lane]])
+    }
+  })
+
   it('goes on with who waited for it when a timer started the one that woke', () => {
     const b = build(play(2, '1 run', '1 block ctx receive', '+70 2 create 0', '2 run', '1 wake 2 cancel', '1 run', '1 end'))
     expect(b.way).toEqual(['1: 0-3', '2: 3-5', '1: 5-7'])

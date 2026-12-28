@@ -25,7 +25,7 @@ export interface Hold {
   from: number // position on the track. In that step the one before woke or started it
   to: number
   parts: Part[]
-  link: Mark | null // from the one before, none at the start. Without a from when a timer started this one
+  link: Mark | null // from the one before, none at the start. Without a from when a timer or a library started this one
 }
 
 export interface Critical {
@@ -53,11 +53,12 @@ export function makeCritical(sum: TraceSummary, run: TraceSummary, view: TraceSu
     return plain ?? (woke?.byOp === 'timer' || timers.has(woke?.by ?? 0) ? 'timer' : 'outside')
   }
   const goal = goalOf(run, track, seq)
-  const holds = (goal ? walkBack(run, track, goal) : []).map(({ goId, from, to }): Hold => {
+  const holds = (goal ? walkBack(run, track, goal) : []).map(({ goId, from, to }, i, way): Hold => {
     const lane = seq.goroutine.get(goId)!
+    const before = seq.goroutine.get(way[i - 1]?.goId)
     const parts = spansWithin(seq.spans.get(lane)!, from, to).map((s) => ({ ...s, why: why(s), to: Math.min(s.to, to) }))
-    const mark = seq.marks[from]
-    return { lane, from, to, parts, link: mark && towardsWoken(mark) }
+    const mark = seq.marks[from] && towardsWoken(seq.marks[from]!)
+    return { lane, from, to, parts, link: mark && (mark.from === before ? mark : { ...mark, from: undefined }) }
   })
 
   const spent = new Map<Why, number>()
