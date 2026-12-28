@@ -108,7 +108,44 @@ func TestMainComesFirst(t *testing.T) {
 		[]model.Frame{own("main.work")}, nil,
 		[]model.Frame{lib("runtime/trace.Stop"), own("main.main")}, nil,
 		[]model.Frame{lib("runtime/trace.Stop"), own("main.main")}, nil,
-	), model.Run{Name: "main", Goroutines: []int64{1, 9}, Start: 100, End: 150})
+	), model.Run{Name: "main", Goroutines: []int64{1, 9}, Start: 100, End: 149}) // without the wait in Stop
+}
+
+// What a timer calls belongs to no test. Before the first call there is nothing to see.
+func TestCallbackOfATimer(t *testing.T) {
+	call := []model.Frame{own("example.com/a.tick"), lib("time.goFunc")}
+	want(t, trace(
+		[]model.Goroutine{{ID: 1, Name: "main.main"}, {ID: 5, Name: "testing.tRunner"}, {ID: 6, Name: "time.goFunc"}, {ID: 7, Name: "time.goFunc"}},
+		[]model.Event{
+			{Time: 100, Kind: model.EventExisting, GoID: 1},
+			{Time: 110, Kind: model.EventCreate, GoID: 5, By: 1},
+			{Time: 160, Kind: model.EventCreate, GoID: 6},
+			{Time: 161, Kind: model.EventBlock, GoID: 6},
+			{Time: 170, Kind: model.EventCreate, GoID: 7},
+			{Time: 171, Kind: model.EventBlock, GoID: 7},
+			{Time: 180, Kind: model.EventEnd, GoID: 5},
+		},
+		nil, nil,
+		[]model.Frame{lib("testing.tRunner")}, []model.Frame{lib("testing.(*T).Run")},
+		nil, nil, call, nil,
+		nil, nil, call, nil,
+		[]model.Frame{own("example.com/a.TestLate"), lib("testing.tRunner")}, nil,
+	), model.Run{Name: "TestLate", Goroutines: []int64{5}, Start: 110, End: 180},
+		model.Run{Goroutines: []int64{6, 7}, Start: 160, End: 200})
+}
+
+func TestNothingBeforeStop(t *testing.T) {
+	want(t, trace(
+		[]model.Goroutine{{ID: 1, Name: "main.main"}, {ID: 6, Name: "time.goFunc"}},
+		[]model.Event{
+			{Time: 150, Kind: model.EventBlock, GoID: 1},
+			{Time: 160, Kind: model.EventCreate, GoID: 6},
+			{Time: 161, Kind: model.EventBlock, GoID: 6},
+		},
+		[]model.Frame{lib("runtime/trace.Stop"), lib("testing.(*M).after")}, nil,
+		nil, nil,
+		[]model.Frame{own("example.com/a.tick"), lib("time.goFunc")}, nil,
+	), model.Run{Goroutines: []int64{6}, Start: 160, End: 160})
 }
 
 // trace.Start and http.Get start goroutines on a line of the program, but those are not

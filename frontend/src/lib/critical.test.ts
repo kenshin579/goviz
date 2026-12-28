@@ -237,10 +237,25 @@ describe('layoutCritical', () => {
 })
 
 describe('joined', () => {
+  const total = (pieces: [number, number][]) => pieces.reduce((sum, [from, to]) => sum + to - from, 0)
+
   it('joins what no one can see apart', () => {
-    expect(joined([[0, 1], [1.2, 3], [3.6, 4], [3.7, 3.9], [4.1, 5]])).toEqual([[0, 3], [3.6, 5]])
-    expect(joined([[0, 5], [1, 2], [5.2, 6]])).toEqual([[0, 6]])
+    expect(joined([[0, 2], [2, 5], [9, 12]])).toEqual([[0, 5], [9, 12]])
     expect(joined([])).toEqual([])
+  })
+
+  it('shows a short piece on its own', () => {
+    expect(joined([[10, 10.01], [40, 42], [50, 50]])).toEqual([[10, 11], [40, 42], [50, 51]])
+    expect(joined([[0, 5], [5.9, 6], [30, 31]])).toEqual([[0, 5], [5.9, 6], [30, 31]]) // no room before it
+    expect(joined([[0, 5], [8, 8.1], [9.9, 12]])).toEqual([[0, 5], [8, 8.1], [9.9, 12]].map(([from, to]) => [from, expect.closeTo(to)])) // nor after it
+  })
+
+  it('does not make many short pieces look like a long one', () => {
+    const short = Array.from({ length: 30_000 }, (_, i): [number, number] => [i / 50, i / 50 + 0.001]) // 5% of 600 pixels
+    const all = joined(short)
+    expect(all.length).toBeLessThan(2 * 600)
+    expect(total(all)).toBeCloseTo(total(short), 0)
+    for (const [i, [from]] of all.slice(1).entries()) expect(from - all[i][1]).toBeGreaterThanOrEqual(0.5)
   })
 })
 

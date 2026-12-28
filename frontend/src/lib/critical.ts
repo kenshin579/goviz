@@ -243,14 +243,18 @@ export function layoutCritical(c: Critical, steps: number, room: { width: number
 }
 
 // joined joins pieces of a line that have less than half a pixel between them. A long trace has
-// many more of them than there are pixels.
-export function joined(pieces: Iterable<[number, number]>): [number, number][] {
+// many more of them than there are pixels. A short piece on its own gets a whole pixel, so that
+// it can be seen. Among others it does not: many short ones would look like one that is long.
+export function joined(pieces: [number, number][]): [number, number][] {
   const all: [number, number][] = []
-  for (const [from, to] of pieces) {
+  pieces.forEach(([from, to], i) => {
     const last = all[all.length - 1]
-    if (last && from - last[1] < 0.5) last[1] = Math.max(last[1], to)
-    else all.push([from, to])
-  }
+    const before = last ? from - last[1] : Infinity
+    const after = i + 1 < pieces.length ? pieces[i + 1][0] - from : Infinity
+    const wide = before >= 1 && after >= 2 ? Math.max(1, to - from) : to - from
+    if (before < 0.5) last[1] += wide // not up to its end: what is between them stays free
+    else all.push([from, from + wide])
+  })
   return all
 }
 

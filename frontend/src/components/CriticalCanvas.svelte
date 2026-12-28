@@ -79,7 +79,7 @@
   }
   function barsOf(c: Critical, seq: Sequence, L: CriticalLayout, along: Axis, f: Focus | null): Bars[] {
     const on = new Map<number, Span[]>(c.rows.map((lane) => [lane, []]))
-    for (const h of c.holds) on.get(h.lane)!.push(...h.parts)
+    for (const h of c.holds) for (const p of h.parts) on.get(h.lane)!.push(p) // there may be too many for push(...)
     return [false, true].flatMap((onPath) =>
       STATES.flatMap((state) =>
         [false, true].map((bright) => {
@@ -88,7 +88,7 @@
           for (const lane of c.rows) {
             if ((!f || f.bright.has(lane)) !== bright) continue
             const spans: Span[] = (onPath ? on : seq.spans).get(lane) ?? []
-            const pieces = spans.filter((s) => s.state === state).map((s): [number, number] => [L.x(along(s.from)), Math.max(L.x(along(s.from)) + 1, L.x(along(s.to)))])
+            const pieces = spans.filter((s) => s.state === state).map((s): [number, number] => [L.x(along(s.from)), L.x(along(s.to))])
             for (const [from, to] of joined(pieces)) shape.rect(from, L.y(lane) - high / 2, to - from, high)
           }
           return { state, onPath, bright, shape }

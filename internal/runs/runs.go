@@ -173,13 +173,18 @@ func testName(fn string) string {
 	return ""
 }
 
-// setTimes sets when the runs start and end. The first tests of them are tests, which
-// begin and end with their goroutines. A program does so with the trace.
+// setTimes sets when the runs start and end. All of them begin with their first goroutine,
+// or with the trace when that was there before. The first tests of them are tests, which
+// also end with their goroutines. A program does so with the trace.
 func setTimes(sum *model.TraceSummary, tests int) {
 	in := map[int64]*model.Run{}
+	first := map[int64]*model.Run{} // by the goroutine it began with
 	for i := range sum.Runs {
 		run := &sum.Runs[i]
 		run.Start, run.End = sum.StartTime, sum.EndTime
+		if len(run.Goroutines) > 0 {
+			first[run.Goroutines[0]] = run
+		}
 		if i < tests {
 			for _, id := range run.Goroutines {
 				in[id] = run
@@ -190,25 +195,30 @@ func setTimes(sum *model.TraceSummary, tests int) {
 	ended := map[*model.Run]model.Time{} // when the last thing happened, if the test returned
 	returned := map[*model.Run]bool{}
 	for _, e := range sum.Events {
+		if run := first[e.GoID]; run != nil && e.Kind == model.EventCreate && !slices.Contains(run.Goroutines, e.By) {
+			run.Start = e.Time
+		}
 		if run := in[e.GoID]; run != nil {
 			ended[run] = e.Time
 			if e.GoID == run.Goroutines[0] {
-				if e.Kind == model.EventCreate {
-					run.Start = e.Time
-				}
 				returned[run] = e.Kind == model.EventEnd
 			}
 		}
-		// The program stops the trace itself, and nothing after that is about it.
+		// The program stops the trace itself, and nothing from there on is about it. With
+		// this wait in it, the run would seem to end with a goroutine that is stuck.
 		if !stopped && tests < len(sum.Runs) && e.Kind == model.EventBlock && stopsTrace(sum.Stacks[e.Stack]) {
 			stopped = true
-			sum.Runs[tests].End = e.Time
+			sum.Runs[tests].End = e.Time - 1
 		}
 	}
 	for run, end := range ended {
 		if returned[run] {
 			run.End = end
 		}
+	}
+	for i := range sum.Runs { // it may have begun when the trace was already being stopped
+		run := &sum.Runs[i]
+		run.End = max(run.End, run.Start)
 	}
 }
 
