@@ -48,7 +48,6 @@ export function runView(sum: TraceSummary, index: number, showSystem = false): T
     startTime: start,
     endTime: end,
     goroutines,
-    edges: sum.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && during(e.time)),
     events: (sum.events ?? []).filter((e) => ids.has(e.goId) && during(e.time)),
     logs,
     tasks: cut(tasks),

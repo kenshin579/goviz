@@ -30,8 +30,10 @@ func (a *App) startup(ctx context.Context) {
 
 // OpenedTrace is a trace with the file it came from.
 type OpenedTrace struct {
-	// Path is what to pass to PickSourceFolder. It is "" for the sample.
-	Path    string              `json:"path"`
+	// Path is what to pass to PickSourceFolder. It is "" for an example.
+	Path string `json:"path"`
+	// Example is what LoadExample was called with, "" for a file.
+	Example string              `json:"example"`
 	Summary *model.TraceSummary `json:"summary"`
 }
 
@@ -87,12 +89,12 @@ func (a *App) PickSourceFolder(path string) (*OpenedTrace, error) {
 	return a.OpenTrace(path, folder)
 }
 
-// LoadSampleTrace records a small built-in program, so first-time users can explore the
-// UI without bringing their own trace.
-func (a *App) LoadSampleTrace() (*OpenedTrace, error) {
-	sum, err := sample.Record()
+// LoadExample opens a trace the app brings along, so that those who have none yet can see
+// what the views show. Package sample has their names.
+func (a *App) LoadExample(name string) (*OpenedTrace, error) {
+	sum, err := sample.Load(name)
 	if err != nil {
-		return nil, errors.New("Couldn't record the sample trace — please try again.")
+		return nil, errors.New("Couldn't open that example.")
 	}
-	return &OpenedTrace{Summary: sum}, nil
+	return &OpenedTrace{Example: name, Summary: sum}, nil
 }

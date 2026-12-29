@@ -3,12 +3,11 @@
   import { prefs } from '../stores/prefs'
   import { traceStore } from '../stores/trace'
   import { placeTour, TOUR_TARGETS, POP_W, type TourPlacement } from '../lib/guide'
-  import { withColorWords } from '../lib/i18n'
   import type { ViewKind } from '../lib/prefs'
 
   export let view: ViewKind
 
-  const { dict, cb } = prefs
+  const { dict } = prefs
   const dispatch = createEventDispatcher<{ done: void }>()
 
   let step = 1
@@ -41,7 +40,7 @@
   }
 
   onMount(() => {
-    traceStore.pause() // read the tour without the playhead moving
+    traceStore.pause() // read the tour while nothing moves
     measure()
     const onResize = () => measure()
     window.addEventListener('resize', onResize)
@@ -59,7 +58,7 @@
   <div class="pop" style="left:{placement.pop.x}px; top:{placement.pop.y}px; width:{POP_W}px">
     <div class="step-label">{$dict.stepLabel.replace('{n}', String(step)).replace('{total}', String(TOUR_TARGETS.length))}</div>
     <div class="pop-title">{ts.title}</div>
-    <div class="pop-body">{withColorWords(ts.body, $dict, $cb)}</div>
+    <div class="pop-body">{ts.body}</div>
     <div class="buttons">
       <button class="skip" on:click={() => dispatch('done')}>{$dict.skip}</button>
       <button class="back" style="opacity:{step <= 1 ? 0.35 : 1}" on:click={back}>{$dict.back}</button>

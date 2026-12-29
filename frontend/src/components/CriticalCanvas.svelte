@@ -3,9 +3,10 @@
   import { calm } from '../stores/line'
   import { traceStore } from '../stores/trace'
   import { prefs } from '../stores/prefs'
-  import { axisOf, positionOn, type Axis } from '../lib/axis'
+  import { annotate, logsAt, marksOf, packTasks, stretchAt, stripOf, type Annotations } from '../lib/annotations'
+  import { alongAt, axisOf, positionOn, type Axis } from '../lib/axis'
   import {
-    arrowsOf, downTo, FOOT, HEAD, holdAt, joined, lasts, layoutCritical, linkUnder, mostOf, partOf, roundTimes, shaftEnd, stateOf, totalText, towardsWoken,
+    arrowsOf, downTo, FOOT, HEAD, holdAt, joined, lasts, layoutCritical, linkUnder, mostOf, partOf, roundTimes, shaftEnd, stateOf, TASK, totalText, towardsWoken, WORDS,
     type Critical, type CriticalLayout,
   } from '../lib/critical'
   import { cutText, duration, labelsOf, type IntervalState } from '../lib/format'
@@ -13,8 +14,8 @@
   import { laneName } from '../lib/lanes'
   import { bring } from '../lib/reveal'
   import { focusOn, linkName, spanAt, touches, type Focus, type Mark, type Sequence, type Span } from '../lib/sequence'
-  import { crowdTooltip, markTooltip, spanTooltip } from '../lib/tooltip'
-  import type { EdgeCategory } from '../lib/types'
+  import { crowdTooltip, logTooltip, markTooltip, spanTooltip, stretchTooltip } from '../lib/tooltip'
+  import type { EdgeCategory, Region, Task } from '../lib/types'
   import { stepper } from '../lib/wheel'
   import { penOf, sized } from './pen'
 
@@ -25,7 +26,8 @@
   const MONO = 'ui-monospace, Menlo, monospace'
   const LATER = 0.45 // alpha of what has not happened yet on the path
   const BESIDE = { running: 0.26, runnable: 0.26, blocked: 0.5 } // and of what is not on it
-  const WORDS = 28 // rows this high have room for words
+  const WRITTEN = 0.2 // alpha of tasks and regions
+  const TASKS = 4 // rows of tasks at most, they always stay in sight
   const STATES: IntervalState[] = ['blocked', 'runnable', 'running'] // from the bottom to the top
 
   let box: HTMLDivElement
@@ -41,11 +43,14 @@
   $: axis = ($track ? axisOf($track, 'time') : (p) => p) as Axis
   $: focus = $sequence ? focusOn($sequence, $selected) : null
   $: names = width ? namesWidth($critical, $sequence, width, $dict) : 0
-  $: layout = $critical && $track && layoutCritical($critical, $track.steps.length, { width, height }, names)
+  $: tasks = packTasks($view?.tasks ?? [], Math.max(1, Math.min(TASKS, Math.floor(height / 100))))
+  $: written = $view && $track && $sequence && $critical && annotate($view, $track, $sequence, $critical)
+  $: layout = $critical && $track && layoutCritical($critical, $track.steps.length, { width, height }, names, { tasks: tasks.rows.length, regions: written?.regions ?? new Map() })
   $: bars = $critical && $sequence && layout ? barsOf($critical, $sequence, layout, axis, focus) : []
   $: arrows = $critical && layout ? shapesOf($critical, layout, axis, focus) : []
   $: notes = $critical && layout ? notesOf($critical, layout, axis, focus, $dict) : []
-  $: void [layout, bars, arrows, notes, top, $position, $step, focus, $dict, $palette], draw()
+  $: [bands, marks] = $critical && layout && written ? writtenOf($critical, layout, written, focus) : [[], []]
+  $: void [layout, bars, arrows, notes, bands, marks, top, $position, $step, focus, $dict, $palette], draw()
   $: follow($step, layout)
   $: void [$playing, $step, $critical], (tip = null)
 
@@ -66,6 +71,7 @@
   const TIME = `500 11px ${MONO}`
   const NOTE = `600 11.5px ${SANS}`
   const SMALL = `500 11px ${SANS}`
+  const TINY = `500 10.5px ${SANS}`
   function namesWidth(c: Critical | null, seq: Sequence | null, room: number, D: typeof $dict): number {
     const widths = (c?.rows ?? []).map((lane) => {
       const { number } = seq!.list[lane]
@@ -159,13 +165,56 @@
         const text = linkName($sequence!, link, D)
         const wide = measure(text, NOTE) + 12
         const side = !text ? 0 : free >= wide ? 1 : before >= wide ? -1 : 0
-        const y = L.y(h.lane) - (downTo(L, c.holds[i - 1].lane, h.lane) * L.row) / 2
+        const y = downTo(L, c.holds[i - 1].lane, h.lane) > 0 ? L.y(h.lane) - L.row / 2 : L.end(h.lane)
         if (side) notes.push({ text, x: x + side * 7, y, align: side > 0 ? 'left' : 'right', link, from: h.from, bright: !f || touches(f, link) })
       }
       before = free
     })
     return notes
   }
+
+  // What the program wrote into its trace: tasks above the rows, regions below the bar of
+  // their goroutine, and a mark on it for logs.
+  interface Band {
+    y: number
+    high: number
+    bright: boolean
+    task: boolean
+    fill: Path2D
+    edges: Path2D
+    names: { text: string; x: number }[]
+  }
+  interface Marks {
+    bright: boolean
+    shape: Path2D
+  }
+  const xAt = (time: number) => layout!.x(alongAt($track!, time))
+  function bandOf(row: (Task | Region)[], y: number, high: number, bright: boolean, task: boolean): Band {
+    const { pieces, begins, named } = stripOf(row, xAt)
+    const [fill, edges] = [new Path2D(), new Path2D()]
+    for (const [from, to] of pieces) fill.rect(from, y, to - from, high)
+    for (const x of begins) edges.rect(x, y, 1.5, high)
+    const names = high < 10 ? [] : named.map(({ item, x, room }) => ({ text: cutText(item.name, '', (s) => measure(s, TINY) <= room - 9), x: x + 5 }))
+    return { y, high, bright, task, fill, edges, names }
+  }
+  function writtenOf(c: Critical, L: CriticalLayout, all: Annotations, f: Focus | null): [Band[], Marks[]] {
+    const bands = tasks.rows.map((row, i) => bandOf(row, 5 + i * TASK, TASK - 3, true, true))
+    const size = Math.min(3.6, L.bar * 0.28) // of the mark of a log
+    const [bright, faint]: Marks[] = [true, false].map((b) => ({ bright: b, shape: new Path2D() }))
+    for (const lane of c.rows) {
+      const lit = !f || f.bright.has(lane)
+      all.regions.get(lane)?.forEach((row, i) => bands.push(bandOf(row, regionTop(L, lane, i), L.region - 1.5, lit, false)))
+      const y = L.y(lane) - L.bar / 2
+      for (const x of marksOf(all.logs.get(lane) ?? [], xAt)) {
+        const { shape } = lit ? bright : faint
+        shape.moveTo(x, y - size)
+        for (const [dx, dy] of [[size, 0], [0, size], [-size, 0]]) shape.lineTo(x + dx, y + dy)
+        shape.closePath()
+      }
+    }
+    return [bands, [faint, bright]]
+  }
+  const regionTop = (L: CriticalLayout, lane: number, row: number) => L.y(lane) + L.bar / 2 + 3 + row * L.region
 
   // follow scrolls to the goroutines of the current step, when they do not all fit.
   async function follow(k: number, L: typeof layout) {
@@ -174,10 +223,10 @@
     if (!seq || !c || !L || own === undefined || L.height <= height || dragging) return
     const mark = seq.marks[k]
     const ends = [own, mark?.from, mark?.to].flatMap((lane) => (lane === undefined || seq.list[lane].kind ? [] : L.y(lane)))
-    const around = (ys: number[]) => ({ top: Math.min(...ys) - L.row - HEAD, bottom: Math.max(...ys) + L.row - HEAD })
+    const around = (ys: number[]) => ({ top: Math.min(...ys) - L.row - L.head, bottom: Math.max(...ys) + L.row - L.head })
     await tick() // the picture may be higher now
     // What is behind the names of the times and above the rows can not be seen.
-    const to = box && bring(around(ends), around([L.y(own)]), box.scrollTop, height - HEAD - FOOT, L.height - HEAD - FOOT)
+    const to = box && bring(around(ends), around([L.y(own)]), box.scrollTop, height - L.head - FOOT, L.height - L.head - FOOT)
     if (typeof to === 'number') box.scrollTo({ top: to, behavior: calm || ($playing && $pace === 'time') ? 'auto' : 'smooth' })
   }
 
@@ -208,12 +257,23 @@
     if (hold) {
       ctx.globalAlpha = 0.07
       ctx.fillStyle = P.ring
-      ctx.fillRect(0, L.y(hold.lane) - L.row / 2, width, L.row)
+      ctx.fillRect(0, L.y(hold.lane) - L.row / 2, width, L.end(hold.lane) - L.y(hold.lane) + L.row / 2)
     }
     const span = t.end - t.steps[0].time
     const times = roundTimes(span, (last - names) / 90).map((v) => ({ ...v, x: L.x(span ? (v.ns / span) * t.steps.length : 0) }))
     for (const { x } of times) stroke(P.muted, 1, 0.18, [x, L.top - 2], [x, foot])
     if (L.split !== null) stroke(P.muted, 1, 0.25, [names, L.split], [width, L.split])
+
+    const paint = (b: Band) => {
+      const alpha = b.bright ? 1 : P.ghost
+      ctx.fillStyle = P.muted
+      ctx.globalAlpha = alpha * WRITTEN
+      ctx.fill(b.fill)
+      ctx.globalAlpha = alpha
+      ctx.fill(b.edges)
+      for (const { text, x } of b.names) write(text, x, b.y + b.high / 2 + 0.5, TINY, P.text, alpha, 'left')
+    }
+    for (const b of bands) if (!b.task) paint(b)
 
     // Everything, and then the path, faint where it has not been yet.
     const fill = (b: Bars, alpha: number) => {
@@ -247,6 +307,15 @@
       write(text, x, y, NOTE, color, (from <= $step ? 1 : link ? LATER : 0.65) * (bright ? 1 : P.ghost), align)
     }
 
+    for (const { bright, shape } of marks) {
+      ctx.globalAlpha = bright ? 1 : P.ghost
+      ctx.fillStyle = P.text
+      ctx.strokeStyle = P.canvasBg
+      ctx.lineWidth = L.region < 10 ? 1 : 2
+      ctx.stroke(shape)
+      ctx.fill(shape)
+    }
+
     for (const lane of seq.stuck.keys()) cross(P.state.blocked, bright(lane) * ($step < t.steps.length - 1 ? 0.45 : 1), last + 10, L.y(lane))
     const goal = c.holds[c.holds.length - 1]
     if (goal) dot(xOf(goal.to), L.y(goal.lane), Math.min(5.5, L.row / 3), 1, P.ring, P.canvasBg, 1.8)
@@ -276,23 +345,35 @@
     ctx.globalAlpha = 1
     ctx.fillStyle = P.canvasBg
     if (L.height > height) {
-      ctx.fillRect(0, top, width, HEAD)
+      ctx.fillRect(0, top, width, L.head)
       ctx.fillRect(0, foot, width, top + height - foot)
     }
     for (const { x, text } of times) write(text, x, foot + 11, SMALL, P.muted)
     if (hold) {
       const text = $dict.upTo(whoOf(hold.goId), $dict.whys[partOf(hold, $position).why])
       const half = measure(text, NAME) / 2 + 8
-      write(text, Math.max(half, Math.min(width - half, now)), Math.max(L.top - HEAD / 2, top + HEAD / 2), NAME, P.ring)
+      write(text, Math.max(half, Math.min(width - half, now)), Math.max(L.top, top + L.head) - HEAD / 2, NAME, P.ring)
+    }
+    if (tasks.rows.length) {
+      const last = tasks.rows.length * TASK + 5
+      ctx.save()
+      ctx.translate(0, top + L.top - L.head)
+      for (const b of bands) if (b.task) paint(b)
+      stroke(P.accent, 1.5, 1, [now, 2], [now, last])
+      const more = tasks.left ? `+${tasks.left.toLocaleString('en-US')}` : ''
+      const room = names - 20 - (more && measure(more, TIME) + 10)
+      write(cutText($dict.annotations.task, '', (s) => measure(s, SMALL) <= room), 10, 5 + TASK / 2, SMALL, P.muted, 1, 'left')
+      if (more) write(more, names - 10, 5 + TASK / 2, TIME, P.muted, 1, 'right')
+      ctx.restore()
     }
 
     within(0, names, () => {
       ctx.beginPath()
-      ctx.rect(0, Math.max(L.top - 4, top + HEAD), names, foot - Math.max(L.top - 4, top + HEAD))
+      ctx.rect(0, Math.max(L.top - 4, top + L.head), names, foot - Math.max(L.top - 4, top + L.head))
       ctx.clip()
       for (const lane of c.rows) {
         const y = L.y(lane)
-        if (y < top - L.row || y > top + height + L.row) continue
+        if (L.end(lane) < top || y > top + height + L.row) continue
         const held = c.held.get(lane)
         const time = held === undefined ? '' : duration(held)
         const { number } = seq.list[lane]
@@ -316,10 +397,10 @@
     if (!$critical || !$sequence || !layout || e.button) return
     const [x, y] = pointOf(e)
     if (x < names) {
-      const key = $sequence.list[layout.laneAt(y)]?.key
+      const key = y < top + layout.top ? '' : $sequence.list[layout.laneAt(y)]?.key
       return key && traceStore.select(key === $selected ? '' : key)
     }
-    const link = linkUnder($critical, layout, axis, x, y)
+    const link = y < top + layout.top ? -1 : linkUnder($critical, layout, axis, x, y)
     if (link >= 0) return traceStore.seek($critical.holds[link].from)
     dragging = true
     canvas.setPointerCapture(e.pointerId)
@@ -332,14 +413,30 @@
     if (dragging) return scrub(x)
     if ($playing) return
     const text = describe(x, y)
-    points = x < names ? !!text : linkUnder($critical!, layout, axis, x, y) >= 0
+    points = y >= top + layout.top && (x < names ? !!text : linkUnder($critical!, layout, axis, x, y) >= 0)
     const down = y - top + 16
     tip = text ? { text, x: Math.min(x + 14, width - 220), y: down > height - 60 ? down - 78 : down } : null
   }
 
+  // timeUnder is the time at a place, and how long a pixel is.
+  function timeUnder(x: number): [number, number] {
+    const [start, span] = [$track!.steps[0].time, $track!.end - $track!.steps[0].time]
+    const pixel = span / (layout!.x($track!.steps.length) - names)
+    return [start + (x - names) * pixel, pixel]
+  }
+
+  function describeTask(x: number, y: number): string {
+    const row = tasks.rows[Math.floor((y - 5) / TASK)]
+    if (!row) return ''
+    if (x < names) return tasks.left ? $dict.moreTasks(tasks.left) : ''
+    const task = stretchAt(row, timeUnder(x)[0], timeUnder(x)[1] * 2)
+    return task ? stretchTooltip(task.name, task.end - task.start, $dict.annotations.task) : ''
+  }
+
   function describe(x: number, y: number): string {
     const [c, seq, L] = [$critical!, $sequence!, layout!]
-    if (y < top + HEAD || y > top + height - FOOT) return ''
+    if (y < top + L.top) return describeTask(x, y - top - L.top + L.head)
+    if (y > top + height - FOOT) return ''
     const objectOf = (o: number | undefined) => (o ? ($view!.objects?.[o] ?? null) : null)
     const lane = L.laneAt(y)
     if (x < names) {
@@ -353,6 +450,14 @@
       return markTooltip(e, link, objectOf(e.object), whoOf, $dict)
     }
     const along = L.along(x)
+    const [time, slack] = timeUnder(x)
+    const logs = logsAt(written?.logs.get(lane) ?? [], time, slack * 5)
+    if (logs.length && Math.abs(y - L.y(lane) + L.bar / 2) < 6) return logTooltip(logs)
+    const region = stretchAt(written?.regions.get(lane)?.[Math.floor((y - regionTop(L, lane, 0)) / L.region)] ?? [], time, slack * 2)
+    if (region) {
+      const task = $view!.tasks?.find((t) => t.id === region.task)?.name
+      return stretchTooltip(region.name, region.end - region.start, $dict.annotations.region, task && `${$dict.annotations.task} ${task}`)
+    }
     const at = positionOn($track!, 'time', along)
     const hold = c.holds[holdAt(c, at)]
     const crowd = seq.crowds.get(lane)
@@ -430,7 +535,7 @@
   .box { flex: 1; min-height: 0; width: 100%; overflow-x: hidden; overflow-y: auto; }
   canvas { position: sticky; top: 0; display: block; touch-action: pan-y; }
   .tip {
-    position: absolute; pointer-events: none; white-space: pre; z-index: 10;
+    position: absolute; pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 420px; z-index: 10;
     background: var(--panel); color: var(--text); border: 1px solid var(--border);
     border-radius: 4px; padding: 4px 8px; font-size: 12px; line-height: 1.35;
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { approach, axisOf, lineAt, positionOn, stepsWithin } from './axis'
+import { alongAt, approach, axisOf, lineAt, positionOn, stepsWithin } from './axis'
 import { makeTrack } from './steps'
 import { handoff } from './testTrace'
 
@@ -12,9 +12,15 @@ describe('the axis', () => {
     expect([0, 3, 9].map((p) => Math.round(byTime(p) * 100) / 100)).toEqual([0, 1.8, 9]) // step 3 is at 120
   })
 
+  it('knows where a time is that is no event', () => {
+    expect([100, 110, 200].map((time) => alongAt(track, time))).toEqual([0, expect.closeTo(0.9), 9])
+    for (const p of [1, 3, 8]) expect(alongAt(track, track.steps[p].time)).toBeCloseTo(axisOf(track, 'time')(p))
+  })
+
   it('takes a run that took no time', () => {
-    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [], edges: [] })
+    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [] })
     expect(axisOf(none, 'time')(1)).toBe(1)
+    expect(alongAt(none, 5)).toBe(0)
   })
 
   it('finds the position at a place, by event only whole ones', () => {
@@ -23,7 +29,7 @@ describe('the axis', () => {
     expect(positionOn(track, 'time', 0)).toBe(1) // the last of two at once
     for (const p of [1, 2.5, 6, 9]) expect(positionOn(track, 'time', axisOf(track, 'time')(p))).toBeCloseTo(p)
     expect(positionOn(track, 'time', 50)).toBe(9)
-    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [], edges: [] })
+    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [] })
     expect([0, 1].map((a) => positionOn(none, 'time', a))).toEqual([0, 1])
   })
 

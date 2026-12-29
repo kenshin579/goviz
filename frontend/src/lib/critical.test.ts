@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { axisOf } from './axis'
 import {
-  arrowsOf, downTo, FOOT, HEAD, holdAt, joined, lasts, layoutCritical, linkUnder, makeCritical, mostOf, partOf, roundTimes, shaftEnd, stateOf, totalText, towardsWoken,
+  arrowsOf, downTo, FOOT, HEAD, holdAt, joined, lasts, layoutCritical, linkUnder, makeCritical, mostOf, partOf, roundTimes, shaftEnd, stateOf, TASK, totalText, towardsWoken, WORDS,
   type Critical,
 } from './critical'
 import { t } from './i18n'
@@ -295,6 +295,50 @@ describe('layoutCritical', () => {
     expect(L.along(L.x(3.5))).toBeCloseTo(3.5)
     expect(L.along(0)).toBe(0)
     expect(L.along(9999)).toBe(track.steps.length)
+  })
+
+  describe('with tasks and regions', () => {
+    const deep = [2, 0, 1, 0] // rows of regions, by row
+    const regions = new Map(c.rows.map((lane, i) => [lane, Array(deep[i])]))
+    const more = (height: number, tasks = 2) => layoutCritical(c, track.steps.length, { width: 700, height }, 100, { tasks, regions })
+
+    it('has room for regions below the bar and for tasks above everything', () => {
+      const high = more(600)
+      const [a, b, d, e] = c.rows
+      expect(high.head).toBeGreaterThanOrEqual(HEAD + 2 * TASK)
+      expect(high.top).toBeGreaterThanOrEqual(high.head)
+      expect(high.end(a) - high.y(a)).toBeCloseTo(high.row / 2 + 2 * high.region)
+      expect(high.y(b) - high.y(a)).toBeCloseTo(high.row + 2 * high.region)
+      expect(high.y(e) - high.y(d)).toBeCloseTo(high.row + high.region)
+      expect(high.end(b)).toBeLessThan(high.split!)
+      expect(high.split!).toBeLessThan(high.y(d) - high.row / 2)
+      expect(high.end(e)).toBeCloseTo(high.bottom)
+      expect(high.bottom).toBeLessThanOrEqual(600 - FOOT)
+    })
+
+    it('finds the row of a region too', () => {
+      const high = more(600)
+      for (const lane of c.rows) for (const y of [high.y(lane) - high.row / 2 + 0.1, high.end(lane) - 0.1]) expect(high.laneAt(y)).toBe(lane)
+      for (const y of [high.top - 1, high.split!, high.bottom + 1]) expect(high.laneAt(y)).toBe(-1)
+    })
+
+    it('has regions without names before the rows have no room for words', () => {
+      for (const height of [100, 200, 260, 300, 400, 600]) {
+        const l = more(height)
+        if (l.region > 10) expect(l.row).toBeGreaterThanOrEqual(WORDS)
+        expect(l.height).toBeGreaterThanOrEqual(height)
+        expect(l.height - l.bottom).toBeGreaterThanOrEqual(FOOT)
+      }
+      expect(more(330).height).toBe(330) // the rows are lower, so that everything fits
+      expect(more(200).region).toBeLessThan(6)
+      expect(more(600).region).toBeGreaterThan(12)
+    })
+
+    it('is as without them when there are none', () => {
+      const none = layoutCritical(c, track.steps.length, room, 100, { tasks: 0, regions: new Map() })
+      expect(c.rows.map(none.y)).toEqual(c.rows.map(L.y))
+      expect([none.head, none.top, none.bottom, none.split]).toEqual([HEAD, L.top, L.bottom, L.split])
+    })
   })
 })
 

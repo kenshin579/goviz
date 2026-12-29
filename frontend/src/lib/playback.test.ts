@@ -33,7 +33,7 @@ describe('advance by time', () => {
   })
 
   it('ends at once when the run took no time', () => {
-    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [], edges: [] })
+    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [] })
     expect(advance(none, 0, 16, 1, 'time')).toEqual({ position: 1, atEnd: true })
   })
 })

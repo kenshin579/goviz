@@ -14,11 +14,6 @@ const two = (): TraceSummary => ({
     goroutine(7, { endedAt: 250, intervals: [{ start: 200, end: 250, state: 'running' }] }),
     goroutine(9, { endedAt: 9, intervals: [{ start: 0, end: 9, state: 'running' }] }),
   ],
-  edges: [
-    { from: 5, to: 6, time: 50, category: 'channel' },
-    { from: 1, to: 6, time: 60, category: 'other' },
-    { from: 5, to: 6, time: 120, category: 'channel' },
-  ],
   events: [
     { time: 5, kind: 'create', goId: 5 },
     { time: 50, kind: 'wake', goId: 6, by: 5 },
@@ -47,7 +42,6 @@ describe('runView', () => {
     const v = runView(two(), 0)
     expect([v.startTime, v.endTime]).toEqual([10, 100])
     expect(v.goroutines.map((g) => g.id)).toEqual([6, 5])
-    expect(v.edges.map((e) => e.time)).toEqual([50])
     expect(v.events?.map((e) => e.time)).toEqual([50])
     expect(v.logs?.map((l) => l.message)).toEqual(['in'])
   })

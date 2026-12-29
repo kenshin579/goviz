@@ -77,24 +77,24 @@ func TestParseProducesBlockedChannelInterval(t *testing.T) {
 	}
 }
 
-func TestParseProducesChannelCausalEdge(t *testing.T) {
+func TestParseChannelWakeUpSaysWhoDidIt(t *testing.T) {
 	r := genTrace(t, scenarioSendRecv)
 	sum, err := parse.Parse(r)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
 
-	channelEdges := 0
-	for _, e := range sum.Edges {
-		if e.From == e.To {
-			t.Fatalf("self edge is invalid: %+v", e)
+	woken := 0
+	for _, e := range sum.Events {
+		if e.By == e.GoID {
+			t.Fatalf("nobody wakes itself: %+v", e)
 		}
-		if e.Category == model.CategoryChannel {
-			channelEdges++
+		if e.Kind == model.EventWake && e.By != 0 && strings.Contains(e.Reason, "chan") {
+			woken++
 		}
 	}
-	if channelEdges == 0 {
-		t.Fatalf("expected at least one channel causal edge, got edges=%+v", sum.Edges)
+	if woken == 0 {
+		t.Fatalf("expected at least one goroutine that another one woke through a channel, got %+v", sum.Events)
 	}
 }
 
@@ -114,12 +114,6 @@ func TestParseMutexScenarioProducesBlockedIntervals(t *testing.T) {
 	}
 	if blocked == 0 {
 		t.Fatal("expected at least one blocked interval under mutex contention")
-	}
-	// Any mutex-categorized edges that DID appear must be well-formed.
-	for _, e := range sum.Edges {
-		if e.From == e.To {
-			t.Fatalf("self edge: %+v", e)
-		}
 	}
 }
 

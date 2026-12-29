@@ -1,13 +1,26 @@
 <script lang="ts">
   import { createEventDispatcher } from 'svelte'
+  import { ClipboardSetText } from '../../wailsjs/runtime/runtime'
+  import { EXAMPLES, type ExampleId } from '../lib/examples'
   import { prefs } from '../stores/prefs'
   import logo from '../assets/images/logo.svg'
 
   const { dict, palette } = prefs
-  const dispatch = createEventDispatcher<{ sample: void; open: void }>()
+  const dispatch = createEventDispatcher<{ example: ExampleId; open: void }>()
 
-  // Disables both CTAs while App is already loading a trace.
+  // Disables the buttons while App is already loading a trace.
   export let loading = false
+
+  // How to record a trace of one's own.
+  const COMMANDS = { ownTest: 'go test -trace trace.out .', ownServer: 'curl -o trace.out localhost:6060/debug/pprof/trace' } as const
+  let copied = ''
+  let copiedFor: ReturnType<typeof setTimeout>
+  async function copy(command: string) {
+    if (!(await ClipboardSetText(command))) return
+    copied = command
+    clearTimeout(copiedFor)
+    copiedFor = setTimeout(() => (copied = ''), 1500)
+  }
 
   // Static preview of the sequence: three lanes, with states from top to bottom in pixels.
   const SEQ: { x: number; spans: [from: number, to: number, state: 'running' | 'runnable' | 'blocked'][] }[] = [
@@ -126,14 +139,26 @@
         <div class="card-desc">{$dict.card5Desc}</div>
       </div>
     </div>
-    <div class="actions">
-      <button class="primary" disabled={loading} on:click={() => dispatch('sample')}>{$dict.sampleBtn}</button>
-      <button class="secondary" disabled={loading} on:click={() => dispatch('open')}>{$dict.openBtn2}</button>
-    </div>
-    <div class="hint">
-      {$dict.noTracePre}
-      <code>go test -trace trace.out .</code>
-      {$dict.noTracePost}
+    <div class="ways">
+      <section>
+        <h2>{$dict.tryIt}</h2>
+        <div class="examples">
+          {#each EXAMPLES as id}
+            <button disabled={loading} on:click={() => dispatch('example', id)}><b>{$dict.examples[id][0]}</b>{$dict.examples[id][1]}</button>
+          {/each}
+        </div>
+      </section>
+      <section>
+        <h2>{$dict.own}</h2>
+        {#each ['ownTest', 'ownServer'] as how}
+          <div class="how">{$dict[how]}</div>
+          <div class="command">
+            <code>{COMMANDS[how]}</code>
+            <button on:click={() => copy(COMMANDS[how])}>{copied === COMMANDS[how] ? $dict.copied : $dict.copy}</button>
+          </div>
+        {/each}
+        <button class="primary" disabled={loading} on:click={() => dispatch('open')}>{$dict.openBtn}</button>
+      </section>
     </div>
   </div>
 </div>
@@ -160,13 +185,24 @@
   .mini-row.at { background: var(--litat); border-left-color: var(--accent); }
   .card-title { margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--text); }
   .card-desc { margin-top: 3px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
-  .actions { display: flex; gap: 10px; align-items: center; }
-  .primary { background: var(--accent); color: #ffffff; border: 0; padding: 9px 18px; border-radius: 6px; cursor: pointer; font-size: 13.5px; font-weight: 600; }
-  .secondary { background: transparent; color: var(--text); border: 1px solid var(--border); padding: 9px 16px; border-radius: 6px; cursor: pointer; font-size: 13.5px; }
-  .hint { font-size: 12px; color: var(--faint); }
-  code { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+  .ways { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px 32px; }
+  h2 { margin: 0 0 10px; font-size: 13.5px; font-weight: 600; color: var(--strong); }
+  button { font: inherit; cursor: pointer; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .examples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .examples button { text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 11px 12px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .examples button:hover:enabled { border-color: var(--accent); }
+  .examples b { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+  .how { font-size: 12px; color: var(--muted); }
+  .command { display: flex; margin: 4px 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); }
+  .command button { flex: none; background: transparent; border: 0; border-left: 1px solid var(--border); border-radius: 0 6px 6px 0; padding: 0 12px; font-size: 12px; color: var(--muted); }
+  .command button:hover { color: var(--text); }
+  code { flex: 1; min-width: 0; padding: 6px 10px; font: 11.5px/1.5 ui-monospace, Menlo, monospace; color: var(--text); overflow-wrap: anywhere; }
+  .primary { background: var(--accent); color: #ffffff; border: 0; padding: 8px 18px; border-radius: 6px; font-size: 13px; font-weight: 600; }
   @media (max-width: 960px) {
     /* below the buttons, which would be out of sight in a small window */
     .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); order: 1; }
+    .ways { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

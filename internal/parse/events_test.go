@@ -213,33 +213,19 @@ func TestParseKeepsReasonAcrossGenerations(t *testing.T) {
 			t.Fatalf("blocked interval lost its reason: %+v", iv)
 		}
 	}
-	for _, e := range sum.Edges {
-		if e.To == g.ID && e.Category != model.CategoryChannel {
-			t.Fatalf("edge is %s, want channel", e.Category)
-		}
-	}
 }
 
-func TestParseSelectEdgeIsChannel(t *testing.T) {
+func TestParseSelectSaysWhoWokeIt(t *testing.T) {
 	sum := mustParse(t, genTrace(t, func() {
 		a, b := make(chan int), make(chan int)
 		go selector(a, b)
 		waitParked(t, "selector", "select")
 		b <- 1
 	}))
-	g, evs := eventsOf(t, sum, "selector")
-	if w := find(t, evs, model.EventWake); w.Reason != "select" {
-		t.Fatalf("wake reason %q, want select", w.Reason)
+	_, evs := eventsOf(t, sum, "selector")
+	if w := find(t, evs, model.EventWake); w.Reason != "select" || w.By == 0 {
+		t.Fatalf("woken from %q by %d, want select and somebody", w.Reason, w.By)
 	}
-	for _, e := range sum.Edges {
-		if e.To == g.ID {
-			if e.Category != model.CategoryChannel {
-				t.Fatalf("edge is %s, want channel", e.Category)
-			}
-			return
-		}
-	}
-	t.Fatal("no edge to selector")
 }
 
 func TestParseEventsSleepIsWokenByNobody(t *testing.T) {

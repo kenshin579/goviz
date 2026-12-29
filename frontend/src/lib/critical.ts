@@ -154,7 +154,7 @@ function walkBack(run: TraceSummary, track: Track, goal: Goal): { goId: number; 
 }
 
 // firstNot is how many items at the beginning of a list are so.
-function firstNot<T>(list: T[], so: (x: T) => boolean): number {
+export function firstNot<T>(list: T[], so: (x: T) => boolean): number {
   let lo = 0
   let hi = list.length
   while (lo < hi) {
@@ -188,62 +188,86 @@ export function mostOf(h: Hold, track: Track): { why: Why; ns: number } {
   return [...spent].map(([why, ns]) => ({ why, ns })).reduce((a, b) => (b.ns > a.ns ? b : a))
 }
 
-export const HEAD = 30 // pixels above the rows, for who it is up to
+export const HEAD = 30 // pixels above the rows, for who it is up to. Tasks are above that
+export const TASK = 18 // height of a row of tasks
 export const FOOT = 24 // and below them, for the time
 const RIGHT = 20 // to the right of the end, for who never woke
 const SPLIT = 24 // between the path and the others, for how many those are
 const MIN_ROW = 17
 const MAX_ROW = 54
+export const WORDS = 28 // rows this high have room for words
+const REGION = 15 // height of a row of regions with their names, which is below the bar
+const THIN = 4 // and without
 const APART = 3 // pixels between arrows, or they get faint
 
 // CriticalLayout says where things are on a picture as wide as the window and of the whole
 // height. It always shows the whole time.
 export interface CriticalLayout {
   height: number // may be more than fits
+  head: number // of that, how much stays in sight above the rows. When there is room to spare, some of it is above that
   names: number // width of the column with the names
-  row: number // height
+  row: number // height, without the regions
   bar: number // height of the bar in it
+  region: number // height of a row of regions
   top: number // of the first row
   bottom: number // of the last one
   split: number | null // the middle between the path and the others
   strong: number // up to 1, how visible arrows are. A lot of them would hide what is behind
   x: (along: number) => number
   along: (x: number) => number
-  y: (lane: number) => number // of its middle
+  y: (lane: number) => number // of the middle of its bar
+  end: (lane: number) => number // of its bottom, below its regions
   laneAt: (y: number) => number // -1 beside the rows
 }
 
+// Extra is what needs room besides the rows: how many rows of tasks there are, and of regions
+// by lane.
+export interface Extra {
+  tasks: number
+  regions: Map<number, unknown[]>
+}
+
 // layoutCritical fits a picture into the room. steps is the length of the axis.
-export function layoutCritical(c: Critical, steps: number, room: { width: number; height: number }, names: number): CriticalLayout {
+export function layoutCritical(c: Critical, steps: number, room: { width: number; height: number }, names: number, extra?: Extra): CriticalLayout {
   const wide = Math.max(1, room.width - names - RIGHT)
   const others = c.rows.length - c.onPath
   const split = others && c.onPath ? SPLIT : 0
-  const free = room.height - HEAD - FOOT - split
-  const row = Math.min(MAX_ROW, Math.max(MIN_ROW, free / Math.max(1, c.rows.length)))
-  const rows = row * c.rows.length + split
-  const height = Math.max(room.height, HEAD + rows + FOOT)
-  const top = HEAD + (height - HEAD - rows - FOOT) * 0.3
+  const head = HEAD + (extra?.tasks ? extra.tasks * TASK + 8 : 0)
+  const free = room.height - head - FOOT - split
+  const deep = c.rows.map((lane) => extra?.regions.get(lane)?.length ?? 0)
+  const deepest = deep.reduce((n, d) => n + d, 0)
+  const rowWith = (region: number) => Math.min(MAX_ROW, Math.max(MIN_ROW, (free - region * deepest) / Math.max(1, c.rows.length)))
+  const region = rowWith(REGION) >= WORDS ? REGION : THIN
+  const row = rowWith(region)
+  const rows = row * c.rows.length + region * deepest + split
+  const height = Math.max(room.height, head + rows + FOOT)
+  const top = head + (height - head - rows - FOOT) * 0.3
+  const tops: number[] = []
+  for (let i = 0, y = top; i < c.rows.length; i++) {
+    if (i === c.onPath) y += split
+    tops.push(y)
+    y += row + region * deep[i]
+  }
   const at = new Map(c.rows.map((lane, i) => [lane, i]))
+  const endOf = (i: number) => tops[i] + row + region * deep[i]
   return {
     height,
+    head,
     names,
     row,
     bar: Math.min(20, Math.max(6, row * 0.44)),
+    region,
     top,
     bottom: top + rows,
-    split: split ? top + row * c.onPath + split / 2 : null,
+    split: split ? tops[c.onPath] - split / 2 : null,
     strong: Math.min(1, Math.max(0.15, wide / (c.holds.length * APART))),
     x: (along) => names + (along / steps) * wide,
     along: (x) => Math.min(steps, Math.max(0, ((x - names) / wide) * steps)),
-    y: (lane) => {
-      const i = at.get(lane)!
-      return top + (i + 0.5) * row + (i < c.onPath ? 0 : split)
-    },
+    y: (lane) => tops[at.get(lane)!] + row / 2,
+    end: (lane) => endOf(at.get(lane)!),
     laneAt: (y) => {
-      const onPath = Math.floor((y - top) / row)
-      const i = onPath < c.onPath ? onPath : Math.max(c.onPath, Math.floor((y - top - split) / row))
-      const inside = i < c.onPath || y >= top + row * c.onPath + split
-      return (inside ? c.rows[i] : undefined) ?? -1
+      const i = firstNot(tops, (t) => t <= y) - 1
+      return i >= 0 && y < endOf(i) ? c.rows[i] : -1
     },
   }
 }

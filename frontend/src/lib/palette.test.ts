@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { makePalette, TINT } from './palette'
 
 describe('makePalette', () => {
-  it('standard dark palette matches the current app colors', () => {
+  it('has the standard colors in the dark theme', () => {
     const p = makePalette('dark', false)
     expect(p.state).toEqual({ running: '#4caf50', runnable: '#9aa3b2', blocked: '#c25450' })
     expect(p.category).toEqual({ channel: '#5b8def', mutex: '#e0a030', other: '#a78bdb' })

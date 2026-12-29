@@ -2,9 +2,8 @@
   import { createEventDispatcher } from 'svelte'
   import { prefs } from '../stores/prefs'
   import type { Lang, Theme, GuideVariant } from '../lib/prefs'
-  import { effectiveLabels } from '../lib/prefs'
 
-  const { dict, lang, theme, guide, loop, labels, cb, sys } = prefs
+  const { dict, lang, theme, guide, loop, cb, sys } = prefs
   const dispatch = createEventDispatcher<{ close: void }>()
 
   const LANGS: { v: Lang; label: string }[] = [
@@ -58,14 +57,6 @@
     <label class="row toggle">
       <span class="row-label">{$dict.loopL}</span>
       <input type="checkbox" checked={$loop} on:change={(e) => loop.set(e.currentTarget.checked)} />
-    </label>
-    <label class="row toggle">
-      <span class="row-label">{$dict.labelsL}</span>
-      <input
-        type="checkbox"
-        checked={effectiveLabels($labels, $guide)}
-        on:change={(e) => labels.set(e.currentTarget.checked)}
-      />
     </label>
     <label class="row toggle">
       <span class="row-label">{$dict.cbL}</span>

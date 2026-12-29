@@ -2,6 +2,7 @@ export namespace main {
 	
 	export class OpenedTrace {
 	    path: string;
+	    example: string;
 	    summary?: model.TraceSummary;
 	
 	    static createFrom(source: any = {}) {
@@ -11,6 +12,7 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
+	        this.example = source["example"];
 	        this.summary = this.convertValues(source["summary"], model.TraceSummary);
 	    }
 	
@@ -37,24 +39,6 @@ export namespace main {
 
 export namespace model {
 	
-	export class CausalEdge {
-	    from: number;
-	    to: number;
-	    time: number;
-	    category: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new CausalEdge(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.from = source["from"];
-	        this.to = source["to"];
-	        this.time = source["time"];
-	        this.category = source["category"];
-	    }
-	}
 	export class Event {
 	    time: number;
 	    kind: string;
@@ -285,7 +269,6 @@ export namespace model {
 	    startTime: number;
 	    endTime: number;
 	    goroutines: Goroutine[];
-	    edges: CausalEdge[];
 	    logs?: Log[];
 	    tasks?: Task[];
 	    procs: number;
@@ -304,7 +287,6 @@ export namespace model {
 	        this.startTime = source["startTime"];
 	        this.endTime = source["endTime"];
 	        this.goroutines = this.convertValues(source["goroutines"], Goroutine);
-	        this.edges = this.convertValues(source["edges"], CausalEdge);
 	        this.logs = this.convertValues(source["logs"], Log);
 	        this.tasks = this.convertValues(source["tasks"], Task);
 	        this.procs = source["procs"];

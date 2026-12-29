@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { get, type Readable } from 'svelte/store'
-import { createTraceStore } from './trace'
+import { createTraceStore, type TraceStore } from './trace'
 import { MAX_LANES } from '../lib/lanes'
 import { EVENT_MS, TIME_MS, type Pace } from '../lib/playback'
+import { timeAt } from '../lib/steps'
 import { goroutine, handoff, MAIN_GO } from '../lib/testTrace'
 import type { TraceSummary } from '../lib/types'
 
-const opened = (summary = handoff()) => ({ path: '/tmp/trace.out', summary })
+const opened = (summary = handoff()) => ({ path: '/tmp/trace.out', example: '', summary })
 
 function loaded(how?: { loop?: boolean; pace?: Pace }) {
   const s = createTraceStore({ loop: () => how?.loop ?? false, pace: () => how?.pace ?? 'event' })
@@ -30,14 +31,13 @@ function twoRuns() {
 describe('loading', () => {
   it('starts empty, and nothing can be done then', () => {
     const s = createTraceStore()
-    s.setPlayhead(150)
     s.seek(2)
     s.nudge(1)
     s.play()
     s.advance(100)
     expect(get(s.summary)).toBeNull()
     expect(get(s.view)).toBeNull()
-    expect(get(s.playhead)).toBe(0)
+    expect(get(s.position)).toBe(0)
     expect(get(s.step)).toBe(0)
     expect(get(s.playing)).toBe(false)
   })
@@ -46,8 +46,16 @@ describe('loading', () => {
     const s = loaded()
     expect(get(s.path)).toBe('/tmp/trace.out')
     expect(get(s.view)?.goroutines).toHaveLength(2)
-    expect(get(s.playhead)).toBe(100)
+    expect(get(s.position)).toBe(0)
     expect(get(s.step)).toBe(0)
+  })
+
+  it('says which example it is, until there is a file', () => {
+    const s = createTraceStore()
+    s.load({ path: '', example: 'pool', summary: handoff() })
+    expect([get(s.example), get(s.path)]).toEqual(['pool', ''])
+    s.load(opened())
+    expect([get(s.example), get(s.path)]).toEqual(['', '/tmp/trace.out'])
   })
 
   it('starts over with the next trace', () => {
@@ -55,12 +63,12 @@ describe('loading', () => {
     s.load(opened(twoRuns()))
     s.setRun(1)
     s.seek(1)
-    s.setSelected(3)
+    s.select('g3')
     s.play()
     s.load(opened())
     expect(get(s.runIndex)).toBe(0)
     expect(get(s.step)).toBe(0)
-    expect(get(s.selectedId)).toBeNull()
+    expect(get(s.selected)).toBe('')
     expect(get(s.playing)).toBe(false)
   })
 
@@ -80,11 +88,10 @@ describe('loading', () => {
     without.files = [{ path: '/app/main.go', text: '', missing: true }]
     s.load(opened(without))
     s.seek(4)
-    s.setSelected(2)
-    s.toggleGroup('worker')
+    s.select('g2')
     s.refresh(opened(twoRuns()))
     expect(get(s.code)?.files[0].text).toBe(MAIN_GO)
-    expect([get(s.step), get(s.selectedId), get(s.runIndex), get(s.collapsedGroups).size]).toEqual([4, 2, 0, 1])
+    expect([get(s.step), get(s.selected), get(s.runIndex)]).toEqual([4, 'g2', 0])
   })
 })
 
@@ -93,12 +100,13 @@ describe('runs', () => {
     const s = createTraceStore()
     s.load(opened(twoRuns()))
     s.seek(3)
-    s.setSelected(2)
+    s.select('g2')
     s.play()
     s.setRun(1)
     expect(get(s.view)?.goroutines.map((g) => g.id)).toEqual([3])
-    expect(get(s.playhead)).toBe(180)
-    expect(get(s.selectedId)).toBeNull()
+    expect(get(s.position)).toBe(0)
+    expect(get(s.track)?.steps[0].time).toBe(180)
+    expect(get(s.selected)).toBe('')
     expect(get(s.playing)).toBe(false)
   })
 
@@ -133,15 +141,8 @@ describe('moving', () => {
     expect(get(s.position)).toBe(4)
   })
 
-  it('goes to a time, inside of the run', () => {
+  it('stays inside of the run', () => {
     const s = loaded()
-    s.setPlayhead(125)
-    expect(get(s.playhead)).toBe(125)
-    expect(get(s.step)).toBe(3)
-    s.setPlayhead(9999)
-    expect(get(s.playhead)).toBe(200)
-    s.setPlayhead(5)
-    expect(get(s.playhead)).toBe(100)
     s.seek(99)
     expect(get(s.position)).toBe(9)
     s.seek(-4)
@@ -167,14 +168,14 @@ describe('playback', () => {
 
     const byTime = loaded({ pace: 'time' })
     byTime.advance(TIME_MS / 4)
-    expect(get(byTime.playhead)).toBeCloseTo(125)
+    expect(timeAt(get(byTime.track)!, get(byTime.position))).toBeCloseTo(125)
   })
 
   it('stops at the end, and starts from the beginning after that', () => {
     const s = loaded()
     s.play()
     s.advance(EVENT_MS * 100)
-    expect(get(s.playhead)).toBe(200)
+    expect(get(s.position)).toBe(9)
     expect(get(s.playing)).toBe(false)
     s.toggle()
     expect(get(s.position)).toBe(0)
@@ -224,14 +225,13 @@ describe('playback', () => {
 describe('selection', () => {
   it('toggles the same id off and switches to a new one', () => {
     const s = createTraceStore()
-    expect(get(s.selectedId)).toBeNull()
     s.toggleSelected(7)
-    expect(get(s.selectedId)).toBe(7)
+    expect(get(s.selected)).toBe('g7')
     s.toggleSelected(7) // same -> clear
-    expect(get(s.selectedId)).toBeNull()
+    expect(get(s.selected)).toBe('')
     s.toggleSelected(7)
     s.toggleSelected(9) // different -> switch
-    expect(get(s.selectedId)).toBe(9)
+    expect(get(s.selected)).toBe('g9')
   })
 })
 
@@ -243,13 +243,16 @@ function crowd(n: number, label?: string): TraceSummary {
   return sum
 }
 
+// closed is which big groups share a lane.
+const closed = (s: TraceStore) => get(s.sequence)!.groups.filter((g) => g.closed).map((g) => g.name)
+
 // In the app something listens to everything at once.
 describe('while it is listened to', () => {
   // listened says what came from every store, one thing after another.
   function listened() {
     const s = createTraceStore()
     const heard: string[] = []
-    for (const name of ['view', 'track', 'code', 'collapsedGroups', 'sequence', 'metro', 'critical'] as const) {
+    for (const name of ['view', 'track', 'code', 'sequence', 'metro', 'critical'] as const) {
       (s[name] as Readable<unknown>).subscribe(() => heard.push(name))
     }
     const since = (what: () => void) => {
@@ -259,7 +262,7 @@ describe('while it is listened to', () => {
     }
     return { s, since }
   }
-  const EVERYTHING = ['code', 'collapsedGroups', 'critical', 'metro', 'sequence', 'track', 'view']
+  const EVERYTHING = ['code', 'critical', 'metro', 'sequence', 'track', 'view']
 
   it('makes everything of another trace exactly once, and never from parts of two', () => {
     const { s, since } = listened()
@@ -272,11 +275,11 @@ describe('while it is listened to', () => {
   it('stays as it is when only the selection changes', () => {
     const { s, since } = listened()
     s.load(opened(crowd(60, 'many')))
-    expect(since(() => s.setSelected(1))).toEqual([])
+    expect(since(() => s.select('g1'))).toEqual([])
     expect(since(() => s.select('channel ch'))).toEqual([])
-    expect(since(() => s.setSelected(15))).toEqual(['critical', 'metro', 'sequence']) // it gets its own lane
-    expect(since(() => s.toggleGroup('many'))).toEqual(['collapsedGroups', 'critical', 'metro', 'sequence'])
-    expect(since(() => s.setSelected(16))).toEqual([])
+    expect(since(() => s.select('g15'))).toEqual(['critical', 'metro', 'sequence']) // it gets its own lane
+    expect(since(() => s.toggleGroup('many'))).toEqual(['critical', 'metro', 'sequence'])
+    expect(since(() => s.select('g16'))).toEqual([])
     expect(since(() => s.seek(3))).toEqual([])
   })
 
@@ -285,7 +288,7 @@ describe('while it is listened to', () => {
     s.load(opened(crowd(60, 'many')))
     s.toggleGroup('many')
     expect(since(() => s.refresh(opened(crowd(60, 'many'))))).toEqual(EVERYTHING)
-    expect(get(s.collapsedGroups)).toEqual(new Set()) // it is still open
+    expect(closed(s)).toEqual([]) // it is still open
   })
 
   it('keeps a goroutine of the runtime that is hidden', () => {
@@ -293,10 +296,10 @@ describe('while it is listened to', () => {
     s.load(opened(twoRuns()))
     s.setRun(1)
     s.setShowSystem(true)
-    s.setSelected(4)
+    s.select('g4')
     s.setShowSystem(false)
     s.toggleGroup('any')
-    expect(get(s.selectedId)).toBe(4)
+    expect(get(s.selected)).toBe('g4')
   })
 
   it('keeps the steps when goroutines of the runtime are shown', () => {
@@ -352,9 +355,9 @@ describe('the sequence', () => {
       s.load(opened(crowd(n)))
       expect(get(s.sequence)?.list).toHaveLength(MAX_LANES)
     }
-    s.setSelected(2)
+    s.select('g2')
     s.refresh(opened(crowd(3000)))
-    expect(get(s.selectedId)).toBe(2)
+    expect(get(s.selected)).toBe('g2')
   })
 
   it('has a goroutine that is picked in a lane of its own', () => {
@@ -362,13 +365,13 @@ describe('the sequence', () => {
     s.load(opened(crowd(60, 'many')))
     const lanes = () => get(s.sequence)!.list.map((l) => l.name + l.number)
     expect(lanes().sort()).toEqual(['ch', 'main', 'many×60', 'send'])
-    s.setSelected(12)
+    s.select('g12')
     expect(lanes().sort()).toEqual(['ch', 'main', 'many', 'many×59', 'send'])
     s.toggleGroup('many')
     expect(lanes()).toHaveLength(63)
-    expect(get(s.selectedId)).toBe(12)
+    expect(get(s.selected)).toBe('g12')
     s.toggleGroup('many')
-    s.setSelected(null)
+    s.select('')
     expect(lanes()).toHaveLength(4)
   })
 
@@ -392,13 +395,10 @@ describe('the sequence', () => {
   it('has channels to select next to goroutines', () => {
     const s = loaded()
     s.select('channel ch')
-    expect([get(s.selected), get(s.selectedId)]).toEqual(['channel ch', null])
-    s.setSelected(2)
-    expect([get(s.selected), get(s.selectedId)]).toEqual(['g2', 2])
+    expect(get(s.selected)).toBe('channel ch')
+    s.toggleSelected(2)
+    expect(get(s.selected)).toBe('g2')
     s.select('')
-    expect(get(s.selectedId)).toBeNull()
-    s.select('channel ch')
-    s.setSelected(null)
     expect(get(s.selected)).toBe('')
   })
 
@@ -414,40 +414,25 @@ describe('the sequence', () => {
   })
 })
 
-describe('collapsedGroups', () => {
-  it('toggles a group key on and off', () => {
-    const s = loaded()
-    s.toggleGroup('worker')
-    expect(get(s.collapsedGroups).has('worker')).toBe(true)
-    s.toggleGroup('worker')
-    expect(get(s.collapsedGroups).has('worker')).toBe(false)
+describe('groups', () => {
+  it('has only the big ones closed at first', () => {
+    const s = createTraceStore()
+    s.toggleGroup('many')
+    s.load(opened(crowd(60, 'many')))
+    expect(closed(s)).toEqual(['many'])
+    s.toggleGroup('many')
+    expect(closed(s)).toEqual([])
+    s.toggleGroup('many')
+    expect(closed(s)).toEqual(['many'])
   })
 
-  it('starts with only the big groups closed', () => {
+  it('leaves a big one closed when the source gives it another name', () => {
     const s = createTraceStore()
+    s.load(opened(crowd(60, 'run:14')))
+    s.refresh(opened(crowd(60, 'worker')))
+    expect(closed(s)).toEqual(['worker'])
     s.toggleGroup('worker')
-    const sum = handoff()
-    const many = Array.from({ length: 60 }, (_, i) => goroutine(10 + i, { label: 'many' }))
-    sum.goroutines.push(...many)
-    sum.runs![0].goroutines.push(...many.map((g) => g.id))
-    s.load(opened(sum))
-    expect([...get(s.collapsedGroups)]).toEqual(['many'])
-  })
-
-  it('leaves a big group closed when the source gives it another name', () => {
-    const crowd = (label: string) => {
-      const sum = handoff()
-      const many = Array.from({ length: 60 }, (_, i) => goroutine(10 + i, { label }))
-      sum.goroutines.push(...many)
-      sum.runs![0].goroutines.push(...many.map((g) => g.id))
-      return opened(sum)
-    }
-    const s = createTraceStore()
-    s.load(crowd('run:14'))
-    s.refresh(crowd('worker'))
-    expect(get(s.collapsedGroups).has('worker')).toBe(true)
-    s.toggleGroup('worker')
-    s.refresh(crowd('worker'))
-    expect(get(s.collapsedGroups).has('worker')).toBe(false) // opened by hand since
+    s.refresh(opened(crowd(60, 'worker')))
+    expect(closed(s)).toEqual([]) // opened by hand since
   })
 })

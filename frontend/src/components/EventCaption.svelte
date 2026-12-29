@@ -35,7 +35,7 @@
 <style>
   .caption { flex: none; border-top: 1px solid var(--border); background: var(--panel2); padding: 9px 14px 10px; }
   b { font-size: 14px; font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
-  /* Room for two lines, so that the graph above does not change its size with the text. */
+  /* Room for two lines, so that the picture above does not change its size with the text. */
   p { margin: 2px 0 0; min-height: 38px; font-size: 12.5px; line-height: 1.55; color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
   code { font: 11.5px ui-monospace, Menlo, monospace; color: var(--text); background: var(--panel); border-radius: 4px; padding: 1px 3px; }
 </style>

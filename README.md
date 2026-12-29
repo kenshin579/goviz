@@ -14,45 +14,40 @@ The inspiration, [divan/gotrace](https://github.com/divan/gotrace), made gorouti
 
 - **Sequence** — every goroutine, channel and lock is a vertical line, and time runs down. An arrow shows which way a value or a signal went, through the channel or lock in between, and a dot marks the goroutine it woke. Lanes are put in an order that keeps the arrows short. A goroutine that never woke ends in a red ✕, so a leak is hard to miss. Click an arrow to go to that event.
 - **Metro map** — every goroutine is a line, and time runs to the right. A line moves between bands: the CPU, the queue for it, and every channel or lock somebody waits for. Where lines pile up, goroutines queue; the number beside the name of a band says how many are there now. Click a line or the name of a band to focus on it.
-- **Critical path** — why it took this long. From the end it walks back, always to the goroutine that woke the next one, and the solid path that comes out is what the time went by with. The line above the picture adds it up: running, waiting for a core, asleep, waiting for the network. What was not on the path is faint. Click an arrow to go to that event.
+- **Critical path** — why it took this long. From the end it walks back, always to the goroutine that woke the next one, and the solid path that comes out is what the time went by with. The line above the picture adds it up: running, waiting for a core, asleep, waiting for the network. What was not on the path is faint. If your program writes tasks, regions or logs into its trace ([`runtime/trace`](https://pkg.go.dev/runtime/trace#hdr-User_annotation)), they are here as well: tasks as bands above the goroutines, regions below the row of a goroutine, logs as diamonds on it. Click an arrow to go to that event.
 - **3D** — the shape of the whole program. Every goroutine is a pillar, the pillars stand in a circle, and time runs down. A disc shows where now is: what is above it has happened, what is below it is still to come. An arrow across the circle shows which way a value or a signal went. Drag to turn the picture; it also turns slowly by itself while it plays. Click a pillar to focus on it, or an arrow to go to that event.
 - **Thousands of goroutines** — goroutines that run the same function share a lane once there are more than 24 of them (`s.handle ×1,500`). It shows how many of them run, wait for a core or are blocked, and grows wider the more of them wait. The numbers next to it say which one an event is about; click a number to follow that one in a lane of its own. A button above the picture opens the group, if there is room. The metro map needs no groups: it draws every single line.
-- **Timeline** — one lane per goroutine; colored segments for running / runnable / blocked state; hover an interval to see its block reason and what it waited for, by the name your code gives it (e.g. `chan receive · channel jobs`).
-- **Live graph** — goroutines as nodes colored by their state *at the current playhead*, connected by inferred causal edges; edges light up when they fire near the playhead. Hover an edge to see which channels or locks it goes through.
 - **Source code** — the lines of the current event light up: the one that woke somebody in green, the one that was waiting in blue. Names at the right of a line are the goroutines that wait there now. Click a line to go to its next event. Functions in which nothing happened are folded.
 - **In words** — every event has a sentence: “`produce → jobs → worker 2` — The value sent at line 28 `jobs <- i` woke the side waiting at line 34 `for j := range jobs`.”
 - **Playback** — `←` and `→` go from event to event, Space plays. *By event* gives every event the same time, so that a microsecond with ten events in it can be followed; *Real time* shows how long things took. Speed 0.25×–4×.
+- **Six examples** — a worker pool, a pipeline, a prime sieve, a contended lock, a goroutine leak and a canceled context. They come with the app, with their source code, so there is something to look at before you have a trace of your own.
 - **One test at a time** — a trace of `go test` is split into its tests; pick one at the top.
 - **Names you know** — goroutines are called by the function they run (`worker 2`), or by the line of a function literal (`run:17`), instead of by a number.
 - **Focus** — goroutines of the runtime and of libraries are hidden by default (toggle in the settings); click the name of a goroutine or a channel, or pick it at the top, to see only what it had to do with.
 
 ### Start screen
 
-![GoViz start screen — open a trace or explore a sample](docs/images/onboarding.png)
+![GoViz start screen — what the views show, six examples, and how to record a program](docs/images/onboarding.png)
 
-Before a trace is loaded, GoViz explains its views and offers two ways in: **Explore a sample trace** runs a built-in workload so you can try the app immediately, or **Open trace… (.out)** loads a trace you produced with `go test -trace trace.out .`.
+Before a trace is loaded, GoViz explains its views and offers two ways in: pick one of the **six examples**, or record a program of your own with one of the two commands and choose **Open trace…**. The examples were recorded once and are the same for everyone. While one is open, the list at the top goes to the others.
 
 ### A loaded trace
 
-![GoViz with a trace — the sequence on the left, source code on the right, playback at the bottom](docs/images/sequence.png)
+![The worker pool — the sequence on the left, source code on the right, playback at the bottom](docs/images/sequence.png)
 
-On the left is the **sequence**: green while a goroutine runs, gray while it waits for a processor, a dotted red line while it is blocked. An open circle is where it began to wait, a filled one is where somebody woke it. What is above the blue line has happened; what comes next is faint below it. On the right is the **source code** with the lines of the current event, and at the bottom left the event in words. The bar at the bottom has a mark for every event, colored by what a wake-up went through.
+This is the first example: `produce` hands nine jobs to three workers, and each of them needs the lock `mu` for a part of its work. On the left is the **sequence**: green while a goroutine runs, gray while it waits for a processor, a dotted red line while it is blocked. An open circle is where it began to wait, a filled one is where somebody woke it. What is above the blue line has happened; what comes next is faint below it. On the right is the **source code** with the lines of the current event, and at the bottom left the event in words. The bar at the bottom has a mark for every event, colored by what a wake-up went through.
 
 ![The same moment on the metro map](docs/images/metro.png)
 
-The second tab shows the same moment on the **metro map**: `work 2` and `work 3` both wait for the lock `mu`, while `work 1`, which has it, sleeps. The white line is the current wake-up, from the goroutine that did it to where the other one waited. How many lines are in the band of the CPU says how many goroutines ran at once, not on which core. Waits that have no name, because the source leaves a doubt, share a band that says so.
+The second tab shows the same moment on the **metro map**: `worker 1` has just unlocked `mu`. The white line goes from there to where `worker 3` waited for it, and `worker 3` now waits for a core. `worker 2` is still in the band of the lock. How many lines are in the band of the CPU says how many goroutines ran at once, not on which core. Waits that have no name, because the source leaves a doubt, share a band that says so.
 
-![Why the sample takes 3 ms: the critical path](docs/images/critical.png)
+![Why the worker pool takes 1,584µs: the critical path](docs/images/critical.png)
 
-The third tab shows the **critical path**, always in real time: why the sample takes 3 ms. `work 1`, `work 2` and `work 3` take turns with the lock `mu` and sleep while they have it, so nearly all of the time is theirs. `produce` and `consume` are busy as well, but the end never waited for them. An arrow goes from who woke to who was woken, and beside a name is how long it was up to that goroutine. When the first goroutine still waits at the end, as in a server, the path leads back from the goroutine that ran last.
+The third tab shows the **critical path**, always in real time: why the pool takes 1,584µs. More than half of that went by while the goroutine whose turn it was waited for a core, because this example was recorded with two of them. Near the end, `worker 2`, `worker 3` and `worker 1` pass the lock `mu` on to each other. `pool:18`, which only waits for the workers to finish, is not on the path. An arrow goes from who woke to who was woken, and beside a name is how long it was up to that goroutine. When the first goroutine still waits at the end, as in a server, the path leads back from the goroutine that ran last.
 
 ![The same moment in 3D](docs/images/ring.png)
 
-The fourth tab shows the same moment in **3D**: `produce` has just handed a value to `consume`, both at the height of the disc. At the top `main` starts the five others with the dashed arrows and then waits, red all the way down. The arrows of the lock `mu` go around between `work 1`, `work 2` and `work 3` until the end. It is the view for the overall shape, such as a pipeline, a pool of workers or a crowd around one lock, and for showing it to somebody. For the exact order of events, the sequence is easier to read.
-
-![The same moment as a timeline and a graph](docs/images/hybrid-view.png)
-
-The fifth tab shows it as a **timeline**, with one lane per goroutine, grouped by what the goroutines are called (`work ×3`) and annotated with user tasks and regions. Below it is the **live graph**: each goroutine is a node colored by its state *at the playhead*, and an edge lights up (blue = channel, orange = mutex) when one goroutine unblocks another.
+The fourth tab shows the same moment in **3D**: the thick arrow at the height of the disc is `worker 1`, which wakes `worker 3`. At the top `pool` starts the five others with the dashed arrows. Below the disc, the arrows of the lock `mu` go around between the three workers until the end. It is the view for the overall shape, such as a pipeline, a pool of workers or a crowd around one lock, and for showing it to somebody. For the exact order of events, the sequence is easier to read.
 
 ![A server with 3,001 goroutines: 1,500 of them share a lane](docs/images/many.png)
 
@@ -60,7 +55,7 @@ A server that handles 1,500 requests, each with a goroutine for its query, has *
 
 ## Honest limitations
 
-The Go execution trace records *that* one goroutine unblocked another and *why it was blocked* (channel, mutex, …), but it does **not** record channel identities or transferred values. GoViz works out which channel or lock it was from your **source code**: it reads the lines where a goroutine waits and where it is woken, and follows the variables to where they come from. So causal edges and names are **inferred**, and the UI says so. When the source leaves a doubt, there is no name rather than a wrong one. Different things with the same name get numbers (`reply #1`, `reply #2`); without a number they may be one and the same.
+The Go execution trace records *that* one goroutine unblocked another and *why it was blocked* (channel, mutex, …), but it does **not** record channel identities or transferred values. GoViz works out which channel or lock it was from your **source code**: it reads the lines where a goroutine waits and where it is woken, and follows the variables to where they come from. So arrows and names are **inferred**, and the UI says so. When the source leaves a doubt, there is no name rather than a wrong one. Different things with the same name get numbers (`reply #1`, `reply #2`); without a number they may be one and the same.
 
 The critical path follows those wake-ups. It says what the end waited for in this one run: make something on it faster, and another path may turn out to be the longest. Work that is not on it can still take a core from what is.
 
@@ -102,7 +97,7 @@ defer trace.Stop()
 // ... your concurrent code ...
 ```
 
-or `go test -trace trace.out .` for one package. Then launch the app and choose **Open trace…**.
+or `go test -trace trace.out .` for one package, or `curl -o trace.out localhost:6060/debug/pprof/trace` for one second of a running server that has [`net/http/pprof`](https://pkg.go.dev/net/http/pprof). Then launch the app and choose **Open trace…**.
 
 ## How it works
 
@@ -111,11 +106,11 @@ trace.out → internal/load (parse → source → naming → runs) → model.Tra
           → Wails binding → frontend store → pure view logic (src/lib) → Svelte components
 ```
 
-The Go side parses the trace into a fully rendering-ready `TraceSummary` (goroutine timelines + inferred causal edges) in a single forward pass, then reads the source code, names goroutines, channels and locks from it, and splits a test trace into its tests; the frontend never re-parses. View math (time/pixel scales, layout, hit-testing, the at-time-t state) lives in small, unit-tested TypeScript modules, while the Svelte components stay thin.
+The Go side parses the trace into a fully rendering-ready `TraceSummary` (the states of every goroutine and a list of events, with who caused each) in a single forward pass, then reads the source code, names goroutines, channels and locks from it, and splits a test trace into its tests; the frontend never re-parses. What a view shows and where (lanes, layout, the critical path, what is under the pointer) is decided in small, unit-tested TypeScript modules, while the Svelte components only draw.
 
 ## Tech stack
 
-Go (parsing) · [Wails v2](https://wails.io) (desktop shell) · Svelte + TypeScript + Vite · HTML Canvas · [d3-force](https://github.com/d3/d3-force) (graph layout).
+Go (parsing) · [Wails v2](https://wails.io) (desktop shell) · Svelte + TypeScript + Vite · HTML Canvas.
 
 ## Development
 
@@ -123,10 +118,11 @@ Go (parsing) · [Wails v2](https://wails.io) (desktop shell) · Svelte + TypeScr
 go test ./...                  # Go tests
 cd frontend && npm test        # frontend (Vitest) unit tests
 cd frontend && npm run check   # svelte-check type-check
+make examples                  # record the examples again, after a change to one
 ```
 
 See [CLAUDE.md](CLAUDE.md) for architecture details and contributor conventions.
 
 ## Status
 
-The sequence, the metro map, the critical path, the 3D view, the timeline with the graph, and the code panel work with any trace, also with thousands of goroutines. Next are more examples to explore without a trace of your own.
+All four views and the code panel work with any trace, also with thousands of goroutines.

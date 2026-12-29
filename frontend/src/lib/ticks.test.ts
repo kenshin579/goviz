@@ -23,14 +23,14 @@ describe('the slider', () => {
   })
 
   it('takes a run that took no time', () => {
-    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [], edges: [] })
+    const none = makeTrack({ startTime: 5, endTime: 5, goroutines: [] })
     expect(fractionOf(none, 0, 'time')).toBe(0)
   })
 })
 
 describe('ticks', () => {
   const wake = (time: number, more: Partial<TraceEvent>): TraceEvent => ({ time, kind: 'wake', goId: 1, ...more })
-  const track = (events: TraceEvent[], endTime = 100) => makeTrack({ startTime: 0, endTime, goroutines: [goroutine(1)], edges: [], events })
+  const track = (events: TraceEvent[], endTime = 100) => makeTrack({ startTime: 0, endTime, goroutines: [goroutine(1)], events })
   const objects: TraceObject[] = [
     { kind: 'channel', name: '' },
     { kind: 'channel', name: 'ch' },

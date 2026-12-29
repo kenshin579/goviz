@@ -11,7 +11,6 @@ import (
 
 	exptrace "golang.org/x/exp/trace"
 
-	"github.com/kenshin579/goviz/internal/causality"
 	"github.com/kenshin579/goviz/internal/model"
 )
 
@@ -32,7 +31,6 @@ type gobuilder struct {
 	hasOpen     bool         // an interval is currently open
 	curState    model.State  // state of the open interval
 	curReason   string       // block reason of the open interval (if blocked)
-	lastWait    string       // reason of the most recent GoWaiting transition
 	openStart   model.Time   // start time of the currently open interval
 	waitStack   int          // where it last started waiting, as an Event.Stack
 	regionStack []openRegion // in-progress (unclosed) regions for this goroutine
@@ -52,7 +50,6 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 
 	builders := map[int64]*gobuilder{}
 	// What is always in the JSON starts out empty, not nil: null would break the views.
-	edges := []model.CausalEdge{}
 	events := []model.Event{}
 	var logs []model.Log
 	stacks := newStackTable()
@@ -217,22 +214,6 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 			b.created = true
 		}
 
-		// Causal edge: a Waiting -> Runnable transition means the goroutine that
-		// executed this event woke up the resource goroutine.
-		if from == exptrace.GoWaiting && to == exptrace.GoRunnable && by != 0 {
-			edges = append(edges, model.CausalEdge{
-				From:     by,
-				To:       id,
-				Time:     now,
-				Category: causality.Classify(b.lastWait),
-			})
-		}
-
-		// Remember the reason we entered Waiting, for edge classification.
-		if to == exptrace.GoWaiting {
-			b.lastWait = st.Reason
-		}
-
 		// Goroutine ended: record end time, leave no open interval.
 		if to == exptrace.GoNotExist {
 			b.g.EndedAt = now
@@ -311,7 +292,6 @@ func Parse(r io.Reader) (*model.TraceSummary, error) {
 		StartTime:  minT,
 		EndTime:    maxT,
 		Goroutines: gs,
-		Edges:      edges,
 		Logs:       logs,
 		Tasks:      taskList,
 		Procs:      procs,

@@ -21,7 +21,6 @@ export interface PrefsStore {
   picture: Writable<ViewKind>
   loop: Writable<boolean>
   pace: Writable<Pace>
-  labels: Writable<boolean | null>
   cb: Writable<boolean>
   sys: Writable<boolean>
   onboarded: Writable<boolean>
@@ -45,7 +44,7 @@ export function createPrefsStore(
 ): PrefsStore {
   const p = loadPrefs(storage, navLang)
 
-  function persisted<T extends string | boolean | null>(key: PrefKey, initial: T): Writable<T> {
+  function persisted<T extends string | boolean>(key: PrefKey, initial: T): Writable<T> {
     const w = writable<T>(initial)
     return {
       subscribe: w.subscribe,
@@ -73,7 +72,6 @@ export function createPrefsStore(
     picture: persisted<ViewKind>(KEYS.picture, p.picture),
     loop: persisted<boolean>(KEYS.loop, p.loop),
     pace: persisted<Pace>(KEYS.pace, p.pace),
-    labels: persisted<boolean | null>(KEYS.labels, p.labels),
     cb,
     sys: persisted<boolean>(KEYS.sys, p.sys),
     onboarded: persisted<boolean>(KEYS.onboarded, p.onboarded),

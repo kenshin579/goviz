@@ -10,7 +10,7 @@ const titles = (sum: TraceSummary) => lanesOf(sum).list.map((l) => l.name + (l.n
 // One goroutine wakes another through each of the objects.
 function through(...objects: TraceObject[]): TraceSummary {
   const events = objects.map((_, i): TraceEvent => ({ time: i, kind: 'wake', goId: 1, by: 2, object: i + 1 }))
-  return { startTime: 0, endTime: 100, goroutines: [goroutine(1), goroutine(2)], edges: [], events, objects: [{ kind: 'channel', name: '' }, ...objects] }
+  return { startTime: 0, endTime: 100, goroutines: [goroutine(1), goroutine(2)], events, objects: [{ kind: 'channel', name: '' }, ...objects] }
 }
 const ch = (name: string): TraceObject => ({ kind: 'channel', name })
 
@@ -74,7 +74,7 @@ describe('makeLanes', () => {
   })
 
   it('takes a run without events', () => {
-    const none = { startTime: 0, endTime: 1, goroutines: [goroutine(1)], edges: [] }
+    const none = { startTime: 0, endTime: 1, goroutines: [goroutine(1)] }
     expect(lanesOf(none).list.map((l) => l.key)).toEqual(['g1'])
   })
 

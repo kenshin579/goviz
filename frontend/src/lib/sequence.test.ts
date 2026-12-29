@@ -354,7 +354,7 @@ describe('headerLines', () => {
 
 describe('with a trace of nothing', () => {
   it('has a sequence all the same', () => {
-    const none: TraceSummary = { startTime: 0, endTime: 1, goroutines: [], edges: [] }
+    const none: TraceSummary = { startTime: 0, endTime: 1, goroutines: [] }
     const s = makeSequence(none, makeTrack(none))
     expect([s.list, s.marks, s.stuck.size]).toEqual([[], [null], 0])
   })

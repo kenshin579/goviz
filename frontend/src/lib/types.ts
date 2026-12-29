@@ -46,13 +46,6 @@ export interface Goroutine {
 
 export type EdgeCategory = 'channel' | 'mutex' | 'other'
 
-export interface CausalEdge {
-  from: number
-  to: number
-  time: number
-  category: EdgeCategory
-}
-
 export type EventKind = 'existing' | 'create' | 'block' | 'wake' | 'run' | 'yield' | 'end'
 
 export type Op =
@@ -109,7 +102,6 @@ export interface TraceSummary {
   startTime: number
   endTime: number
   goroutines: Goroutine[]
-  edges: CausalEdge[]
   logs?: Log[]
   tasks?: Task[]
   events?: TraceEvent[]
@@ -119,8 +111,9 @@ export interface TraceSummary {
   runs?: Run[]
 }
 
-// A loaded trace and the file it is from, "" for the sample.
+// A loaded trace and where it is from: a file, or an example that comes with the app.
 export interface OpenedTrace {
-  path: string
+  path: string // "" for an example
+  example: string // "" for a file
   summary: TraceSummary
 }
