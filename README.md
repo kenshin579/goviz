@@ -26,6 +26,7 @@ The inspiration, [divan/gotrace](https://github.com/divan/gotrace), made gorouti
 - **One test at a time** — a trace of `go test` is split into its tests; pick one at the top.
 - **Names you know** — goroutines are called by the function they run (`worker 2`), or by the line of a function literal (`run:17`), instead of by a number.
 - **Focus** — goroutines of the runtime and of libraries are hidden by default (toggle in the settings); click the name of a goroutine or a channel, or pick it at the top, to see only what it had to do with.
+- **New versions** — when it starts, the app asks GitHub for the version of the latest release. If that is newer, a button at the top says so and opens the download page. This is all it uses the network for: your traces and your code stay on your computer.
 
 ### Start screen
 

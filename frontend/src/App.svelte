@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { OpenTraceDialog, LoadExample, PickSourceFolder } from '../wailsjs/go/main/App'
+  import { onMount } from 'svelte'
+  import { OpenTraceDialog, LoadExample, PickSourceFolder, CheckForUpdate } from '../wailsjs/go/main/App'
   import type { main } from '../wailsjs/go/models'
+  import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
   import { traceStore } from './stores/trace'
   import { prefs } from './stores/prefs'
   import type { OpenedTrace } from './lib/types'
@@ -33,6 +35,16 @@
   // captures the pre-tour playing state and restores it (the tour itself
   // pauses playback on mount).
   let playOnTourDone = false
+
+  const RELEASE = 'https://github.com/kenshin579/goviz/releases/latest'
+  let update: main.Update | null = null
+  onMount(async () => {
+    try {
+      update = await CheckForUpdate()
+    } catch {
+      // Offline, for example. Nobody asked for this, so it is not an error to show.
+    }
+  })
 
   // Reflect theme on <html> so the CSS variable sets switch app-wide.
   $: if (typeof document !== 'undefined') document.documentElement.dataset.theme = $theme
@@ -151,6 +163,9 @@
       {/if}
     {/if}
     <div class="header-right">
+      {#if update}
+        <button class="update" title={$dict.updateTip(update.current)} on:click={() => BrowserOpenURL(RELEASE)}>{$dict.update(update.latest)}</button>
+      {/if}
       <button class="round" title={$dict.settingsTip} on:click={() => (settingsOpen = !settingsOpen)}>⚙</button>
       <button class="round" title={$dict.helpTip} disabled={!$summary} on:click={() => { if ($summary) { playOnTourDone = $playing; tourOpen = true } }}>?</button>
     </div>
@@ -237,7 +252,7 @@
 <style>
   main { font-family: system-ui, sans-serif; color: var(--text); background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
   header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-  .open-btn { background: var(--accent); color: white; border: 0; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  .open-btn { background: var(--accent); color: white; border: 0; padding: 6px 12px; border-radius: 6px; white-space: nowrap; cursor: pointer; }
   .open-btn:disabled { opacity: 0.6; cursor: default; }
   .info { font-size: 13px; color: var(--muted); white-space: nowrap; }
   .error-banner {
@@ -251,14 +266,15 @@
     font-size: 18px; line-height: 1; padding: 0 4px;
   }
   .file { font: 600 12.5px ui-monospace, Menlo, monospace; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pick { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
-  .pick select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; height: 28px; padding: 0 6px; max-width: 280px; cursor: pointer; }
+  .pick { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .pick select { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; height: 28px; padding: 0 6px; min-width: 0; max-width: 280px; cursor: pointer; }
   .body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(330px, 34vw, 480px); }
   .left { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border); }
   .fill { position: relative; flex: 1; min-height: 0; }
   .picture { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
   .header-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .update { background: var(--chipbg); color: var(--accent); border: 1px solid var(--chipbd); height: 26px; border-radius: 13px; padding: 0 12px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
   .round { background: transparent; color: var(--muted); border: 1px solid var(--border); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; font-size: 13px; line-height: 1; }
   .banner { display: flex; align-items: center; gap: 10px; padding: 7px 14px; background: var(--bannerbg); border-bottom: 1px solid var(--bannerbd); font-size: 12.5px; }
   .banner-first { color: var(--accent); font-weight: 600; }
