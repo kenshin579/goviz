@@ -6,6 +6,8 @@ A desktop tool for **seeing** Go concurrency. `goviz` reads a standard Go execut
 
 It is built on the same official trace data that `go tool trace` consumes (produced by `runtime/trace`), so it works with any Go 1.22+ program **without patching the runtime**.
 
+**[Try it in your browser](https://goviz.advenoh.pe.kr)**, or [download the app](https://github.com/kenshin579/goviz/releases/latest) for a Mac with Apple Silicon. The app is not notarized by Apple, so macOS stops it the first time: try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
 ## Why
 
 The inspiration, [divan/gotrace](https://github.com/divan/gotrace), made goroutine concurrency wonderfully tangible — but it patched the Go runtime to collect events, and that approach broke with each Go release and became unmaintained. `goviz` deliberately uses only the stable, public Go 1.22+ execution-trace format (via `golang.org/x/exp/trace`), trading some richness for longevity.
