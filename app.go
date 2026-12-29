@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/kenshin579/goviz/internal/model"
 	"github.com/kenshin579/goviz/internal/sample"
 	"github.com/kenshin579/goviz/internal/source"
+	"github.com/kenshin579/goviz/internal/update"
 )
 
 // App is the Wails-bound application backend.
@@ -97,4 +99,27 @@ func (a *App) LoadExample(name string) (*OpenedTrace, error) {
 		return nil, errors.New("Couldn't open that example.")
 	}
 	return &OpenedTrace{Example: name, Summary: sum}, nil
+}
+
+// Update is a release that is newer than the running app.
+type Update struct {
+	Current string `json:"current"`
+	Latest  string `json:"latest"`
+}
+
+// CheckForUpdate asks GitHub for the latest release. It returns (nil, nil) when that is not
+// newer than this app, and for a local build, which does not ask.
+func (a *App) CheckForUpdate() (*Update, error) {
+	current := versionIn(config)
+	if current == localBuild {
+		return nil, nil
+	}
+	// Not a.ctx: the window can ask before startup was called.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	latest, err := update.Newer(ctx, current)
+	if err != nil || latest == "" {
+		return nil, err
+	}
+	return &Update{Current: current, Latest: latest}, nil
 }

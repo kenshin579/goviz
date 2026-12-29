@@ -34,6 +34,20 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class Update {
+	    current: string;
+	    latest: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Update(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current = source["current"];
+	        this.latest = source["latest"];
+	    }
+	}
 
 }
 

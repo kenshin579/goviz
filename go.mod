@@ -5,6 +5,7 @@ go 1.26.4
 require (
 	github.com/wailsapp/wails/v2 v2.11.0
 	golang.org/x/exp v0.0.0-20260611194520-c48552f49976
+	golang.org/x/mod v0.37.0
 )
 
 require (

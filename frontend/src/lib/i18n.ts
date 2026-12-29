@@ -18,6 +18,8 @@ export interface Dict {
   sys: string
   helpTip: string
   settingsTip: string
+  update: (latest: string) => string
+  updateTip: (current: string) => string
   lang: string
   theme: string
   dark: string
@@ -153,6 +155,8 @@ const en: Dict = {
   sys: 'Show runtime and library goroutines',
   helpTip: 'How to read this view',
   settingsTip: 'Settings',
+  update: (latest) => `New version ${latest}`,
+  updateTip: (current) => `You have ${current}. Click to open the download page.`,
   lang: 'Language',
   theme: 'Theme',
   dark: 'Dark',
@@ -337,6 +341,8 @@ const ko: Dict = {
   sys: '런타임·라이브러리 고루틴 표시',
   helpTip: '이 화면 읽는 법',
   settingsTip: '설정',
+  update: (latest) => `새 버전 ${latest}`,
+  updateTip: (current) => `지금 버전은 ${current}입니다. 누르면 내려받는 페이지가 열립니다.`,
   lang: '언어',
   theme: '테마',
   dark: '다크',

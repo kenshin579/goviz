@@ -26,7 +26,8 @@ jobs:
           go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Set the app version from the tag
-        # wails.json keeps 0.0.0 for local builds; Wails has no version flag.
+        # wails.json keeps 0.0.0 for local builds; Wails has no version flag. The app
+        # reads its version from this file too, to tell whether a release is newer.
         run: |
           jq --arg v "${GITHUB_REF_NAME#v}" '.info.productVersion = $v' wails.json > wails.tmp.json
           mv wails.tmp.json wails.json
