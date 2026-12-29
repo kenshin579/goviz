@@ -46,8 +46,10 @@ jobs:
         with:
           files: build/bin/*.zip
           generate_release_notes: true
-          # Unsigned/un-notarized build: macOS Gatekeeper flags it on first open.
+          # Not notarized, so Gatekeeper stops it on first open. Since macOS 15,
+          # right-click → Open does not get around that any more. A release shows
+          # every line break of this text, so a paragraph is one line.
           body: |
-            macOS (Apple Silicon) build. The app is **not code-signed or notarized**,
-            so on first launch macOS shows an "unidentified developer" warning —
-            right-click the app and choose **Open** to run it.
+            macOS (Apple Silicon) build. The app is **not notarized by Apple**, so macOS stops it the first time: try to open it once, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** ([Apple's guide](https://support.apple.com/en-us/102445)).
+
+            Try it in your browser first: https://goviz.advenoh.pe.kr
