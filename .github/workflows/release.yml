@@ -39,6 +39,7 @@ jobs:
         # "unidentified developer" warning still appears on first open.
         run: codesign --force --deep --sign - build/bin/GoViz.app
       - name: Package .app bundle as a zip
+        # Installed apps look for these two names to update themselves.
         run: |
           cd build/bin
           ditto -c -k --keepParent GoViz.app "GoViz-${GITHUB_REF_NAME}-darwin-arm64.zip"

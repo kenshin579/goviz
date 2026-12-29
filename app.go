@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -105,6 +106,8 @@ func (a *App) LoadExample(name string) (*OpenedTrace, error) {
 type Update struct {
 	Current string `json:"current"`
 	Latest  string `json:"latest"`
+	// Installs says that InstallUpdate can be called.
+	Installs bool `json:"installs"`
 }
 
 // CheckForUpdate asks GitHub for the latest release. It returns (nil, nil) when that is not
@@ -117,9 +120,40 @@ func (a *App) CheckForUpdate() (*Update, error) {
 	// Not a.ctx: the window can ask before startup was called.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	latest, err := update.Newer(ctx, current)
-	if err != nil || latest == "" {
+	release, err := update.Newer(ctx, current)
+	if err != nil || release == nil {
 		return nil, err
 	}
-	return &Update{Current: current, Latest: latest}, nil
+	return &Update{
+		Current:  current,
+		Latest:   release.Version,
+		Installs: release.Installable() && update.Replaceable() != "",
+	}, nil
+}
+
+// InstallUpdate puts the latest release in place of this app, starts it and quits. After an
+// error this app goes on, and is still the one that is installed.
+func (a *App) InstallUpdate() error {
+	app := update.Replaceable()
+	if app == "" {
+		return errors.New("this app cannot be replaced where it is")
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
+	defer cancel()
+	release, err := update.Newer(ctx, versionIn(config))
+	if err != nil {
+		return err
+	}
+	if release == nil {
+		return errors.New("there is no newer release any more")
+	}
+	err = release.Install(ctx, app, func(app string) error {
+		// -n, because this one still runs.
+		return exec.Command("/usr/bin/open", "-n", app).Run()
+	})
+	if err != nil {
+		return err
+	}
+	runtime.Quit(a.ctx)
+	return nil
 }

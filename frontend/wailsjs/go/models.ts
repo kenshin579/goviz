@@ -37,6 +37,7 @@ export namespace main {
 	export class Update {
 	    current: string;
 	    latest: string;
+	    installs: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Update(source);
@@ -46,6 +47,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.current = source["current"];
 	        this.latest = source["latest"];
+	        this.installs = source["installs"];
 	    }
 	}
 
