@@ -197,8 +197,10 @@ func TestTests(t *testing.T) {
 	if a, b := sum.Runs[2], sum.Runs[3]; a.End <= b.Start || b.End <= a.Start {
 		t.Errorf("parallel tests from %d to %d and from %d to %d", a.Start, a.End, b.Start, b.End)
 	}
-	if a, b := sum.Runs[0], sum.Runs[1]; a.End > b.Start {
-		t.Errorf("the first test ended at %d and the second began at %d", a.End, b.Start)
+	// The others run one after another. A goroutine is not gone yet when it says that it is
+	// done, so a test may end just after the next one began, but not after that one slept.
+	if a, b := sum.Runs[0], sum.Runs[1]; a.Start >= b.Start || a.End >= b.End {
+		t.Errorf("the first test from %d to %d and the second from %d to %d", a.Start, a.End, b.Start, b.End)
 	}
 }
 
