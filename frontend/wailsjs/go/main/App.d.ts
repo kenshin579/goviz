@@ -4,6 +4,8 @@ import {main} from '../models';
 
 export function CheckForUpdate():Promise<main.Update>;
 
+export function InstallUpdate():Promise<void>;
+
 export function LoadExample(arg1:string):Promise<main.OpenedTrace>;
 
 export function OpenTrace(arg1:string,arg2:string):Promise<main.OpenedTrace>;

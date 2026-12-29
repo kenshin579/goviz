@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { OpenTraceDialog, LoadExample, PickSourceFolder, CheckForUpdate } from '../wailsjs/go/main/App'
+  import { OpenTraceDialog, LoadExample, PickSourceFolder, CheckForUpdate, InstallUpdate } from '../wailsjs/go/main/App'
   import type { main } from '../wailsjs/go/models'
   import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
   import { traceStore } from './stores/trace'
@@ -38,6 +38,7 @@
 
   const RELEASE = 'https://github.com/kenshin579/goviz/releases/latest'
   let update: main.Update | null = null
+  let updating = false
   onMount(async () => {
     try {
       update = await CheckForUpdate()
@@ -45,6 +46,18 @@
       // Offline, for example. Nobody asked for this, so it is not an error to show.
     }
   })
+  async function getUpdate() {
+    if (!update.installs) return BrowserOpenURL(RELEASE)
+    error = ''
+    updating = true
+    try {
+      await InstallUpdate() // then the app quits
+    } catch {
+      error = $dict.updateFailed
+      update.installs = false
+      updating = false
+    }
+  }
 
   // Reflect theme on <html> so the CSS variable sets switch app-wide.
   $: if (typeof document !== 'undefined') document.documentElement.dataset.theme = $theme
@@ -164,7 +177,7 @@
     {/if}
     <div class="header-right">
       {#if update}
-        <button class="update" title={$dict.updateTip(update.current)} on:click={() => BrowserOpenURL(RELEASE)}>{$dict.update(update.latest)}</button>
+        <button class="update" title={$dict.updateTip(update.current, update.installs)} disabled={updating} on:click={getUpdate}>{updating ? $dict.updating : $dict.update(update.latest)}</button>
       {/if}
       <button class="round" title={$dict.settingsTip} on:click={() => (settingsOpen = !settingsOpen)}>⚙</button>
       <button class="round" title={$dict.helpTip} disabled={!$summary} on:click={() => { if ($summary) { playOnTourDone = $playing; tourOpen = true } }}>?</button>
@@ -275,6 +288,7 @@
   .picture { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
   .header-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
   .update { background: var(--chipbg); color: var(--accent); border: 1px solid var(--chipbd); height: 26px; border-radius: 13px; padding: 0 12px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .update:disabled { opacity: 0.6; cursor: default; }
   .round { background: transparent; color: var(--muted); border: 1px solid var(--border); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; font-size: 13px; line-height: 1; }
   .banner { display: flex; align-items: center; gap: 10px; padding: 7px 14px; background: var(--bannerbg); border-bottom: 1px solid var(--bannerbd); font-size: 12.5px; }
   .banner-first { color: var(--accent); font-weight: 600; }

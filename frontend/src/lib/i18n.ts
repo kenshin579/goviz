@@ -19,7 +19,9 @@ export interface Dict {
   helpTip: string
   settingsTip: string
   update: (latest: string) => string
-  updateTip: (current: string) => string
+  updateTip: (current: string, installs: boolean) => string
+  updating: string
+  updateFailed: string
   lang: string
   theme: string
   dark: string
@@ -156,7 +158,9 @@ const en: Dict = {
   helpTip: 'How to read this view',
   settingsTip: 'Settings',
   update: (latest) => `New version ${latest}`,
-  updateTip: (current) => `You have ${current}. Click to open the download page.`,
+  updateTip: (current, installs) => `You have ${current}. Click to ${installs ? 'install the new one and restart GoViz' : 'open the download page'}.`,
+  updating: 'Updating…',
+  updateFailed: 'The update did not work, and this version is still installed. Click the button again to open the download page.',
   lang: 'Language',
   theme: 'Theme',
   dark: 'Dark',
@@ -342,7 +346,9 @@ const ko: Dict = {
   helpTip: '이 화면 읽는 법',
   settingsTip: '설정',
   update: (latest) => `새 버전 ${latest}`,
-  updateTip: (current) => `지금 버전은 ${current}입니다. 누르면 내려받는 페이지가 열립니다.`,
+  updateTip: (current, installs) => `지금 버전은 ${current}입니다. 누르면 ${installs ? '새 버전으로 바꾸고 GoViz를 다시 켭니다' : '내려받는 페이지가 열립니다'}.`,
+  updating: '업데이트하는 중…',
+  updateFailed: '업데이트하지 못했습니다. 지금 버전은 그대로 있습니다. 버튼을 다시 누르면 내려받는 페이지가 열립니다.',
   lang: '언어',
   theme: '테마',
   dark: '다크',

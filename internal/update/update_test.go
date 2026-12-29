@@ -33,7 +33,11 @@ func TestNewer(t *testing.T) {
 				w.Write([]byte(tc.body))
 			}))
 			defer srv.Close()
-			got, err := newer(t.Context(), srv.URL, tc.current)
+			r, err := newer(t.Context(), srv.URL, tc.current)
+			got := ""
+			if r != nil {
+				got = r.Version
+			}
 			if got != tc.want || (err != nil) != tc.fails {
 				t.Errorf("got %q and error %v, want %q and an error: %v", got, err, tc.want, tc.fails)
 			}
@@ -49,13 +53,13 @@ func TestNewerGivesUp(t *testing.T) {
 	defer close(stop)
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	if got, err := newer(ctx, srv.URL, "v0.3.0"); got != "" || err == nil {
-		t.Errorf("a server that does not answer: got %q and error %v", got, err)
+	if got, err := newer(ctx, srv.URL, "v0.3.0"); got != nil || err == nil {
+		t.Errorf("a server that does not answer: got %v and error %v", got, err)
 	}
 
 	gone := httptest.NewServer(nil)
 	gone.Close()
-	if got, err := newer(t.Context(), gone.URL, "v0.3.0"); got != "" || err == nil {
-		t.Errorf("no server: got %q and error %v", got, err)
+	if got, err := newer(t.Context(), gone.URL, "v0.3.0"); got != nil || err == nil {
+		t.Errorf("no server: got %v and error %v", got, err)
 	}
 }
