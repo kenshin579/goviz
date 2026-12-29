@@ -127,16 +127,16 @@ func (a *App) CheckForUpdate() (*Update, error) {
 	return &Update{
 		Current:  current,
 		Latest:   release.Version,
-		Installs: release.Installable() && update.Replaceable() != "",
+		Installs: release.Installable() && update.Installed() != "",
 	}, nil
 }
 
 // InstallUpdate puts the latest release in place of this app, starts it and quits. After an
 // error this app goes on, and is still the one that is installed.
 func (a *App) InstallUpdate() error {
-	app := update.Replaceable()
+	app := update.Installed()
 	if app == "" {
-		return errors.New("this app cannot be replaced where it is")
+		return errors.New("it is not known where this app is")
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
 	defer cancel()

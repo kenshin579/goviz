@@ -184,6 +184,22 @@ func TestInstallFails(t *testing.T) {
 	}
 }
 
+func TestInstallWhereOneMayNotWrite(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may write everywhere")
+	}
+	folder, app := installed(t)
+	before := filesIn(t, folder)
+	if err := os.Chmod(folder, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(folder, 0o755)
+	err := serve(t, zipOf(t, "GoViz.app", "v0.5.0"), nil).Install(t.Context(), app, nil)
+	if !errors.Is(err, fs.ErrPermission) || !maps.Equal(filesIn(t, folder), before) {
+		t.Errorf("installed, error %v", err)
+	}
+}
+
 func TestInstallable(t *testing.T) {
 	zipped := zipOf(t, "GoViz.app", "v0.5.0")
 	for name, change := range map[string]func(*asset){
@@ -214,7 +230,7 @@ func TestBundleOf(t *testing.T) {
 		}
 	}
 	// The test itself is no app.
-	if got := Replaceable(); got != "" {
-		t.Errorf("replaceable: %q", got)
+	if got := Installed(); got != "" {
+		t.Errorf("installed: %q", got)
 	}
 }

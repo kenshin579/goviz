@@ -20,27 +20,19 @@ const (
 	bundle = "GoViz.app"
 )
 
-// Replaceable returns where the running app is, such as /Applications/GoViz.app, or "" when it
-// cannot be replaced there: it is not in a bundle, or the folder is not ours to write to.
-func Replaceable() string {
+// hidden is the pattern for a folder next to the app.
+const hidden = ".goviz-update-*"
+
+// Installed returns where the running app is, such as /Applications/GoViz.app, or "" when that
+// is not known. It does not say whether the app can be replaced there: trying that in a folder
+// like Downloads can make macOS ask for permission, so it has to wait until somebody wants it.
+func Installed() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
 	}
-	app := bundleOf(exe)
-	if app == "" {
-		return ""
-	}
-	try, err := os.MkdirTemp(filepath.Dir(app), hidden)
-	if err != nil {
-		return ""
-	}
-	os.Remove(try)
-	return app
+	return bundleOf(exe)
 }
-
-// hidden is the pattern for a folder next to the app.
-const hidden = ".goviz-update-*"
 
 // bundleOf returns the bundle that has the executable exe, or "".
 func bundleOf(exe string) string {
