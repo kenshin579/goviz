@@ -126,3 +126,7 @@ See [CLAUDE.md](CLAUDE.md) for architecture details and contributor conventions.
 ## Status
 
 All four views and the code panel work with any trace, also with thousands of goroutines.
+
+## License
+
+[MIT](LICENSE)
