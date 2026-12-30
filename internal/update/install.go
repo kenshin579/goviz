@@ -46,9 +46,10 @@ func bundleOf(exe string) string {
 }
 
 // Install puts the release in place of the bundle app and calls start with it. When anything
-// goes wrong, also in start, the old one is back where it was.
-func (r *Release) Install(ctx context.Context, app string, start func(app string) error) error {
-	zipped, err := r.download(ctx)
+// goes wrong, also in start, the old one is back where it was. While it downloads, which takes
+// nearly all of the time, it calls progress with every percent that is there.
+func (r *Release) Install(ctx context.Context, app string, progress func(percent int), start func(app string) error) error {
+	zipped, err := r.download(ctx, progress)
 	if err != nil {
 		return err
 	}
@@ -81,7 +82,7 @@ func (r *Release) Install(ctx context.Context, app string, start func(app string
 }
 
 // download gets the zip with the app and checks that it is the one GitHub knows.
-func (r *Release) download(ctx context.Context) (*zip.Reader, error) {
+func (r *Release) download(ctx context.Context, progress func(percent int)) (*zip.Reader, error) {
 	a, ok := r.app()
 	if !ok {
 		return nil, fmt.Errorf("%s has no app for this computer", r.Version)
@@ -91,7 +92,7 @@ func (r *Release) download(ctx context.Context) (*zip.Reader, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, a.Size))
+	data, err := io.ReadAll(&counter{from: io.LimitReader(resp.Body, a.Size), size: a.Size, progress: progress})
 	if err != nil {
 		return nil, err
 	}
@@ -99,4 +100,25 @@ func (r *Release) download(ctx context.Context) (*zip.Reader, error) {
 		return nil, fmt.Errorf("%s: %s instead of %s", a.Name, got, a.Digest)
 	}
 	return zip.NewReader(bytes.NewReader(data), int64(len(data)))
+}
+
+// counter calls progress while it reads up to size bytes, but only once for every percent:
+// there are many more reads than anybody could see.
+type counter struct {
+	from       io.Reader
+	size, read int64
+	next       int // the lowest percent that progress was not called with
+	progress   func(percent int)
+}
+
+func (c *counter) Read(p []byte) (int, error) {
+	n, err := c.from.Read(p)
+	if n > 0 {
+		c.read += int64(n)
+		if percent := int(c.read * 100 / c.size); percent >= c.next {
+			c.next = percent + 1
+			c.progress(percent)
+		}
+	}
+	return n, err
 }

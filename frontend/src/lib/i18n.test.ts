@@ -25,6 +25,11 @@ describe('t', () => {
       expect(tours.map((steps) => steps.length)).toEqual(VIEWS.map(() => TOUR_TARGETS.length))
     }
   })
+  it('says how far an update is once something arrived', () => {
+    const said = (lang: 'en' | 'ko') => [null, 0, 40, 100].map(t(lang).updating)
+    expect(said('en')).toEqual(['Updating…', 'Updating… 0%', 'Updating… 40%', 'Updating… 100%'])
+    expect(said('ko')).toEqual(['업데이트하는 중…', '업데이트하는 중… 0%', '업데이트하는 중… 40%', '업데이트하는 중… 100%'])
+  })
   it('info interpolates counts and duration', () => {
     expect(t('en').info(8, 1234, '12.4ms')).toBe('8 goroutines · 1,234 events · 12.4ms')
     expect(t('ko').info(8, 1234, '12.4ms')).toBe('고루틴 8 · 사건 1,234 · 12.4ms')
