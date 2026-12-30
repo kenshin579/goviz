@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -127,7 +129,7 @@ func TestInstall(t *testing.T) {
 		t.Fatal("not installable")
 	}
 	var started string
-	err := r.Install(t.Context(), app, func(app string) error {
+	err := r.Install(t.Context(), app, unseen, func(app string) error {
 		started = app + " " + filesIn(t, app)[exe]
 		return nil
 	})
@@ -146,6 +148,70 @@ func TestInstall(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(app, exe)); err != nil || info.Mode()&0o111 == 0 {
 		t.Errorf("cannot be executed: %v, error %v", info.Mode(), err)
+	}
+}
+
+// unseen is for tests that are not about the progress.
+func unseen(int) {}
+
+func TestProgress(t *testing.T) {
+	data := bytes.Repeat([]byte("0123456789"), 1234)
+	for _, piece := range []int{1, 7, 123, 124, 5000, len(data)} {
+		var said []int
+		c := &counter{
+			from:     &pieces{data, piece},
+			size:     int64(len(data)),
+			progress: func(percent int) { said = append(said, percent) },
+		}
+		var got bytes.Buffer
+		// Only an io.Writer and an io.Reader, or it would choose its own pieces.
+		_, err := io.CopyBuffer(struct{ io.Writer }{&got}, struct{ io.Reader }{c}, make([]byte, len(data)))
+		if err != nil || !bytes.Equal(got.Bytes(), data) {
+			t.Fatalf("pieces of %d: %d bytes and error %v", piece, got.Len(), err)
+		}
+		if !slices.IsSorted(said) || len(slices.Compact(slices.Clone(said))) != len(said) {
+			t.Errorf("pieces of %d: not every percent once and in order: %v", piece, said)
+		}
+		if first := piece * 100 / len(data); said[0] != first || said[len(said)-1] != 100 {
+			t.Errorf("pieces of %d: from %d to %d, want from %d to 100", piece, said[0], said[len(said)-1], first)
+		}
+	}
+}
+
+// pieces is a reader that returns at most size bytes at once, and io.EOF with the last ones, as
+// an HTTP body can.
+type pieces struct {
+	left []byte
+	size int
+}
+
+func (p *pieces) Read(b []byte) (int, error) {
+	n := copy(b[:min(len(b), p.size)], p.left)
+	p.left = p.left[n:]
+	if len(p.left) == 0 {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// The download says how far it is, and nothing comes after it: then the app is replaced.
+func TestInstallSaysHowFarItIs(t *testing.T) {
+	_, app := installed(t)
+	var said []int
+	err := serve(t, zipOf(t, "GoViz.app", "v0.5.0"), nil).Install(t.Context(), app, func(percent int) { said = append(said, percent) }, func(string) error {
+		if len(said) == 0 || said[len(said)-1] != 100 {
+			t.Errorf("started after %v percent", said)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nothing was there to count.
+	said = nil
+	err = serve(t, zipOf(t, "GoViz.app", "v0.5.0"), func(a *asset) { a.Size = 0 }).Install(t.Context(), app, func(percent int) { said = append(said, percent) }, nil)
+	if err == nil || len(said) > 0 {
+		t.Errorf("an empty file: %v percent, error %v", said, err)
 	}
 }
 
@@ -170,7 +236,7 @@ func TestInstallFails(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			folder, app := installed(t)
 			before := filesIn(t, folder)
-			err := serve(t, tc.zipped, tc.change).Install(t.Context(), app, tc.start)
+			err := serve(t, tc.zipped, tc.change).Install(t.Context(), app, unseen, tc.start)
 			if err == nil || !strings.Contains(err.Error(), tc.says) {
 				t.Errorf("error %v, want one that says %q", err, tc.says)
 			}
@@ -194,7 +260,7 @@ func TestInstallWhereOneMayNotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(folder, 0o755)
-	err := serve(t, zipOf(t, "GoViz.app", "v0.5.0"), nil).Install(t.Context(), app, nil)
+	err := serve(t, zipOf(t, "GoViz.app", "v0.5.0"), nil).Install(t.Context(), app, unseen, nil)
 	if !errors.Is(err, fs.ErrPermission) || !maps.Equal(filesIn(t, folder), before) {
 		t.Errorf("installed, error %v", err)
 	}
@@ -212,7 +278,7 @@ func TestInstallable(t *testing.T) {
 		}
 		folder, app := installed(t)
 		before := filesIn(t, folder)
-		if err := r.Install(t.Context(), app, nil); err == nil || !maps.Equal(filesIn(t, folder), before) {
+		if err := r.Install(t.Context(), app, unseen, nil); err == nil || !maps.Equal(filesIn(t, folder), before) {
 			t.Errorf("%s: installed, error %v", name, err)
 		}
 	}

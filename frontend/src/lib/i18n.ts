@@ -20,7 +20,7 @@ export interface Dict {
   settingsTip: string
   update: (latest: string) => string
   updateTip: (current: string, installs: boolean) => string
-  updating: string
+  updating: (percent: number | null) => string // null before the first bytes
   updateFailed: string
   version: (version: string) => string
   localBuild: string
@@ -169,7 +169,7 @@ const en: Dict = {
   settingsTip: 'Settings',
   update: (latest) => `New version ${latest}`,
   updateTip: (current, installs) => `You have ${current}. Click to ${installs ? 'install the new one and restart GoViz' : 'open the download page'}.`,
-  updating: 'Updating…',
+  updating: (percent) => (percent === null ? 'Updating…' : `Updating… ${percent}%`),
   updateFailed: 'The update did not work, and this version is still installed. Click the button again to open the download page.',
   version: (version) => `Version ${version}`,
   localBuild: 'Dev build',
@@ -370,7 +370,7 @@ const ko: Dict = {
   settingsTip: '설정',
   update: (latest) => `새 버전 ${latest}`,
   updateTip: (current, installs) => `지금 버전은 ${current}입니다. 누르면 ${installs ? '새 버전으로 바꾸고 GoViz를 다시 켭니다' : '내려받는 페이지가 열립니다'}.`,
-  updating: '업데이트하는 중…',
+  updating: (percent) => (percent === null ? '업데이트하는 중…' : `업데이트하는 중… ${percent}%`),
   updateFailed: '업데이트하지 못했습니다. 지금 버전은 그대로 있습니다. 버튼을 다시 누르면 내려받는 페이지가 열립니다.',
   version: (version) => `버전 ${version}`,
   localBuild: '개발 빌드',

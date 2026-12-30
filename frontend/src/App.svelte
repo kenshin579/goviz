@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { OpenTraceDialog, LoadExample, PickSourceFolder, Version, CheckForUpdate, InstallUpdate } from '../wailsjs/go/main/App'
   import type { main } from '../wailsjs/go/models'
-  import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
+  import { BrowserOpenURL, EventsOn } from '../wailsjs/runtime/runtime'
   import { traceStore } from './stores/trace'
   import { prefs } from './stores/prefs'
   import type { OpenedTrace } from './lib/types'
@@ -43,6 +43,7 @@
   let asking = false
   let failed = false
   let updating = false
+  let percent: number | null = null // of the new version that is downloaded
   let broken = false // it could not be installed, so only the page is left
   $: installs = !!update && update.installs && !broken
   $: check = { asking, failed, latest: update ? update.latest : '', checked: $checked }
@@ -70,6 +71,8 @@
     if (!installs) return BrowserOpenURL(RELEASE)
     error = ''
     updating = true
+    percent = null
+    const stop = EventsOn('update:progress', (p: number) => (percent = p))
     try {
       await InstallUpdate() // then the app quits
     } catch {
@@ -77,6 +80,7 @@
       broken = true
       updating = false
     }
+    stop()
   }
 
   // Reflect theme on <html> so the CSS variable sets switch app-wide.
@@ -197,7 +201,7 @@
     {/if}
     <div class="header-right">
       {#if update}
-        <button class="update" title={$dict.updateTip(update.current, installs)} disabled={updating} on:click={getUpdate}>{updating ? $dict.updating : $dict.update(update.latest)}</button>
+        <button class="update" title={$dict.updateTip(update.current, installs)} disabled={updating} on:click={getUpdate}>{updating ? $dict.updating(percent) : $dict.update(update.latest)}</button>
       {/if}
       {#if version !== null}
         <VersionButton {version} {check} disabled={updating} on:check={lookForUpdate} />
@@ -310,8 +314,8 @@
   .fill { position: relative; flex: 1; min-height: 0; }
   .picture { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
   .header-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-  .update { background: var(--chipbg); color: var(--accent); border: 1px solid var(--chipbd); height: 26px; border-radius: 13px; padding: 0 12px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
-  .update:disabled { opacity: 0.6; cursor: default; }
+  .update { background: var(--chipbg); color: var(--accent); border: 1px solid var(--chipbd); height: 26px; border-radius: 13px; padding: 0 12px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+  .update:disabled { cursor: default; }
   .round { background: transparent; color: var(--muted); border: 1px solid var(--border); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; font-size: 13px; line-height: 1; }
   .banner { display: flex; align-items: center; gap: 10px; padding: 7px 14px; background: var(--bannerbg); border-bottom: 1px solid var(--bannerbd); font-size: 12.5px; }
   .banner-first { color: var(--accent); font-weight: 600; }

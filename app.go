@@ -140,7 +140,8 @@ func (a *App) CheckForUpdate() (*Update, error) {
 }
 
 // InstallUpdate puts the latest release in place of this app, starts it and quits. After an
-// error this app goes on, and is still the one that is installed.
+// error this app goes on, and is still the one that is installed. While it downloads it emits
+// the event "update:progress" with the percent that is there.
 func (a *App) InstallUpdate() error {
 	app := update.Installed()
 	if app == "" {
@@ -155,7 +156,8 @@ func (a *App) InstallUpdate() error {
 	if release == nil {
 		return errors.New("there is no newer release any more")
 	}
-	err = release.Install(ctx, app, func(app string) error {
+	progress := func(percent int) { runtime.EventsEmit(a.ctx, "update:progress", percent) }
+	err = release.Install(ctx, app, progress, func(app string) error {
 		// -n, because this one still runs.
 		return exec.Command("/usr/bin/open", "-n", app).Run()
 	})
