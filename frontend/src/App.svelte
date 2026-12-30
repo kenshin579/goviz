@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { OpenTraceDialog, LoadExample, PickSourceFolder, CheckForUpdate, InstallUpdate } from '../wailsjs/go/main/App'
+  import { OpenTraceDialog, LoadExample, PickSourceFolder, Version, CheckForUpdate, InstallUpdate } from '../wailsjs/go/main/App'
   import type { main } from '../wailsjs/go/models'
   import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
   import { traceStore } from './stores/trace'
@@ -20,11 +20,12 @@
   import SettingsPopup from './components/SettingsPopup.svelte'
   import GuideTour from './components/GuideTour.svelte'
   import CalloutChip from './components/CalloutChip.svelte'
+  import VersionButton from './components/VersionButton.svelte'
   import { EXAMPLES } from './lib/examples'
   import { duration } from './lib/format'
 
   const { summary, path, example, runIndex, view, track, playing } = traceStore
-  const { dict, theme, sys, guide, picture, onboarded } = prefs
+  const { dict, theme, sys, guide, picture, onboarded, checked } = prefs
   let error = ''
   let loading = false
   let settingsOpen = false
@@ -37,24 +38,43 @@
   let playOnTourDone = false
 
   const RELEASE = 'https://github.com/kenshin579/goviz/releases/latest'
+  let version: string | null = null // null until it is known, '' for a local build
   let update: main.Update | null = null
+  let asking = false
+  let failed = false
   let updating = false
+  let broken = false // it could not be installed, so only the page is left
+  $: installs = !!update && update.installs && !broken
+  $: check = { asking, failed, latest: update ? update.latest : '', checked: $checked }
   onMount(async () => {
     try {
-      update = await CheckForUpdate()
+      version = await Version()
     } catch {
-      // Offline, for example. Nobody asked for this, so it is not an error to show.
+      return // The demo of the web site has the pictures, but not this app.
     }
+    if (version) lookForUpdate()
   })
+  async function lookForUpdate() {
+    if (asking) return
+    asking = true
+    try {
+      update = await CheckForUpdate()
+      failed = false
+      checked.set(new Date().toISOString())
+    } catch {
+      failed = true // Offline, for example. Only the version says so: the app works without.
+    }
+    asking = false
+  }
   async function getUpdate() {
-    if (!update.installs) return BrowserOpenURL(RELEASE)
+    if (!installs) return BrowserOpenURL(RELEASE)
     error = ''
     updating = true
     try {
       await InstallUpdate() // then the app quits
     } catch {
       error = $dict.updateFailed
-      update.installs = false
+      broken = true
       updating = false
     }
   }
@@ -177,7 +197,10 @@
     {/if}
     <div class="header-right">
       {#if update}
-        <button class="update" title={$dict.updateTip(update.current, update.installs)} disabled={updating} on:click={getUpdate}>{updating ? $dict.updating : $dict.update(update.latest)}</button>
+        <button class="update" title={$dict.updateTip(update.current, installs)} disabled={updating} on:click={getUpdate}>{updating ? $dict.updating : $dict.update(update.latest)}</button>
+      {/if}
+      {#if version !== null}
+        <VersionButton {version} {check} disabled={updating} on:check={lookForUpdate} />
       {/if}
       <button class="round" title={$dict.settingsTip} on:click={() => (settingsOpen = !settingsOpen)}>⚙</button>
       <button class="round" title={$dict.helpTip} disabled={!$summary} on:click={() => { if ($summary) { playOnTourDone = $playing; tourOpen = true } }}>?</button>

@@ -36,3 +36,8 @@ export function cutText(text: string, end: string, fits: (text: string) => boole
   while (text.length > 1 && !fits(`${text}…${end}`)) text = text.slice(0, -1)
   return `${text}…${end}`
 }
+
+// clock is the time of the day, as in 09:05.
+export function clock(d: Date): string {
+  return [d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':')
+}

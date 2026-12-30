@@ -16,6 +16,9 @@ func TestVersion(t *testing.T) {
 }
 
 func TestLocalBuildDoesNotLookForUpdates(t *testing.T) {
+	if v := NewApp().Version(); v != "" {
+		t.Errorf("a local build says it is %q", v)
+	}
 	if u, err := NewApp().CheckForUpdate(); u != nil || err != nil {
 		t.Errorf("got %+v and error %v", u, err)
 	}

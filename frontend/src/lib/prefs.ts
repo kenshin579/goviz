@@ -18,6 +18,7 @@ export interface Prefs {
   cb: boolean // colorblind-friendly palette
   sys: boolean // show goroutines of the runtime and of libraries
   onboarded: boolean // first-run guide already shown
+  checked: string // when GitHub last said which version is the latest, as an ISO time, '' for never
 }
 
 export const KEYS = {
@@ -30,6 +31,7 @@ export const KEYS = {
   cb: 'goviz.cb',
   sys: 'goviz.sys',
   onboarded: 'goviz.onboarded',
+  checked: 'goviz.checked',
 } as const
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
@@ -53,6 +55,7 @@ export function loadPrefs(storage: StorageLike | null, navLang?: string): Prefs 
   const theme = get(KEYS.theme)
   const guide = get(KEYS.guide)
   const picture = get(KEYS.picture)
+  const checked = get(KEYS.checked) ?? ''
   return {
     lang: lang === 'en' || lang === 'ko' ? lang : detectLang(navLang),
     theme: theme === 'light' ? 'light' : 'dark',
@@ -63,6 +66,7 @@ export function loadPrefs(storage: StorageLike | null, navLang?: string): Prefs 
     cb: bool(KEYS.cb),
     sys: bool(KEYS.sys),
     onboarded: bool(KEYS.onboarded),
+    checked: Number.isNaN(Date.parse(checked)) ? '' : checked,
   }
 }
 

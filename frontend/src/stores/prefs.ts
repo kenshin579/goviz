@@ -24,6 +24,7 @@ export interface PrefsStore {
   cb: Writable<boolean>
   sys: Writable<boolean>
   onboarded: Writable<boolean>
+  checked: Writable<string>
   dict: Readable<Dict>
   palette: Readable<Palette>
 }
@@ -75,6 +76,7 @@ export function createPrefsStore(
     cb,
     sys: persisted<boolean>(KEYS.sys, p.sys),
     onboarded: persisted<boolean>(KEYS.onboarded, p.onboarded),
+    checked: persisted<string>(KEYS.checked, p.checked),
     dict: derived(lang, (l) => t(l)),
     palette: derived([theme, cb], ([th, c]) => makePalette(th, c)),
   }

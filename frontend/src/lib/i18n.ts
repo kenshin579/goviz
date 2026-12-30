@@ -1,6 +1,6 @@
 // Everything the app says, in both languages. Pure: components read a derived dict store from
 // stores/prefs.ts.
-import type { IntervalState } from './format'
+import { clock, type IntervalState } from './format'
 import type { EdgeCategory, ObjectKind } from './types'
 import type { Lang, ViewKind } from './prefs'
 import type { Mark } from './code'
@@ -22,6 +22,16 @@ export interface Dict {
   updateTip: (current: string, installs: boolean) => string
   updating: string
   updateFailed: string
+  version: (version: string) => string
+  localBuild: string
+  localBuildTip: string
+  upToDate: string
+  notChecked: string
+  checking: string
+  checked: (when: string) => string
+  lastChecked: (when: string) => string
+  checkAgain: string
+  when: (then: Date, daysAgo: number) => string
   lang: string
   theme: string
   dark: string
@@ -161,6 +171,19 @@ const en: Dict = {
   updateTip: (current, installs) => `You have ${current}. Click to ${installs ? 'install the new one and restart GoViz' : 'open the download page'}.`,
   updating: 'Updating…',
   updateFailed: 'The update did not work, and this version is still installed. Click the button again to open the download page.',
+  version: (version) => `Version ${version}`,
+  localBuild: 'Dev build',
+  localBuildTip: 'This app was not built for a release, so it does not look for new versions.',
+  upToDate: 'Up to date',
+  notChecked: 'Could not check',
+  checking: 'Checking…',
+  checked: (when) => `checked ${when}`,
+  lastChecked: (when) => `last checked ${when}`,
+  checkAgain: 'Click to check again',
+  when: (then, days) => {
+    const day = days === 0 ? 'today' : days === 1 ? 'yesterday' : `on ${then.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`
+    return `${day} at ${clock(then)}`
+  },
   lang: 'Language',
   theme: 'Theme',
   dark: 'Dark',
@@ -349,6 +372,19 @@ const ko: Dict = {
   updateTip: (current, installs) => `지금 버전은 ${current}입니다. 누르면 ${installs ? '새 버전으로 바꾸고 GoViz를 다시 켭니다' : '내려받는 페이지가 열립니다'}.`,
   updating: '업데이트하는 중…',
   updateFailed: '업데이트하지 못했습니다. 지금 버전은 그대로 있습니다. 버튼을 다시 누르면 내려받는 페이지가 열립니다.',
+  version: (version) => `버전 ${version}`,
+  localBuild: '개발 빌드',
+  localBuildTip: '릴리스로 만든 앱이 아니어서 새 버전을 확인하지 않습니다.',
+  upToDate: '최신입니다',
+  notChecked: '확인하지 못했습니다',
+  checking: '확인하는 중…',
+  checked: (when) => `${when} 확인`,
+  lastChecked: (when) => `마지막 확인 ${when}`,
+  checkAgain: '누르면 다시 확인합니다',
+  when: (then, days) => {
+    const day = days === 0 ? '오늘' : days === 1 ? '어제' : then.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })
+    return `${day} ${clock(then)}`
+  },
   lang: '언어',
   theme: '테마',
   dark: '다크',

@@ -110,11 +110,19 @@ type Update struct {
 	Installs bool `json:"installs"`
 }
 
+// Version returns the version of the app, such as "v0.5.0", or "" for a local build.
+func (a *App) Version() string {
+	if v := versionIn(config); v != localBuild {
+		return v
+	}
+	return ""
+}
+
 // CheckForUpdate asks GitHub for the latest release. It returns (nil, nil) when that is not
 // newer than this app, and for a local build, which does not ask.
 func (a *App) CheckForUpdate() (*Update, error) {
-	current := versionIn(config)
-	if current == localBuild {
+	current := a.Version()
+	if current == "" {
 		return nil, nil
 	}
 	// Not a.ctx: the window can ask before startup was called.
@@ -140,7 +148,7 @@ func (a *App) InstallUpdate() error {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
 	defer cancel()
-	release, err := update.Newer(ctx, versionIn(config))
+	release, err := update.Newer(ctx, a.Version())
 	if err != nil {
 		return err
 	}
