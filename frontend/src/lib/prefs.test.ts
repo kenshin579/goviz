@@ -24,7 +24,7 @@ describe('loadPrefs', () => {
     const p = loadPrefs(fakeStorage(), 'ko-KR')
     expect(p).toEqual({
       lang: 'ko', theme: 'dark', guide: 'tour', picture: 'sequence',
-      loop: false, pace: 'event', cb: false, sys: false, onboarded: false,
+      loop: false, pace: 'event', cb: false, sys: false, onboarded: false, checked: '',
     })
   })
   it('reads stored values and validates enums', () => {
@@ -32,17 +32,18 @@ describe('loadPrefs', () => {
       fakeStorage({
         [KEYS.lang]: 'en', [KEYS.theme]: 'light', [KEYS.guide]: 'callouts', [KEYS.picture]: 'metro',
         [KEYS.loop]: 'true', [KEYS.pace]: 'time', [KEYS.cb]: 'true',
-        [KEYS.sys]: 'true', [KEYS.onboarded]: 'true',
+        [KEYS.sys]: 'true', [KEYS.onboarded]: 'true', [KEYS.checked]: '2026-12-30T00:12:00.000Z',
       }),
       'ko',
     )
     expect(p).toEqual({
       lang: 'en', theme: 'light', guide: 'callouts', picture: 'metro',
-      loop: true, pace: 'time', cb: true, sys: true, onboarded: true,
+      loop: true, pace: 'time', cb: true, sys: true, onboarded: true, checked: '2026-12-30T00:12:00.000Z',
     })
   })
   it('falls back to defaults on garbage enum values and null storage', () => {
-    const p = loadPrefs(fakeStorage({ [KEYS.theme]: 'neon', [KEYS.guide]: 'xxl', [KEYS.pace]: 'slow', [KEYS.picture]: '4d' }), 'en')
+    const p = loadPrefs(fakeStorage({ [KEYS.theme]: 'neon', [KEYS.guide]: 'xxl', [KEYS.pace]: 'slow', [KEYS.picture]: '4d', [KEYS.checked]: 'lately' }), 'en')
+    expect(p.checked).toBe('')
     expect(p.theme).toBe('dark')
     expect(p.guide).toBe('tour')
     expect(p.pace).toBe('event')

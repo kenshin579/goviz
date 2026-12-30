@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"embed"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 )
 
 //go:embed all:frontend/dist
@@ -29,6 +31,11 @@ func main() {
 		OnStartup:        app.startup,
 		Bind: []interface{}{
 			app,
+		},
+		// Puts "About GoViz" into the menu. The text is set before the window has a language.
+		// Without any options for the Mac, Wails also turns the green button of the window off.
+		Mac: &mac.Options{
+			About: &mac.AboutInfo{Title: "GoViz", Message: cmp.Or(app.Version(), "Dev build")},
 		},
 	})
 

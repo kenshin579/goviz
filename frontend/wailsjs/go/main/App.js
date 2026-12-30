@@ -25,3 +25,7 @@ export function OpenTraceDialog() {
 export function PickSourceFolder(arg1) {
   return window['go']['main']['App']['PickSourceFolder'](arg1);
 }
+
+export function Version() {
+  return window['go']['main']['App']['Version']();
+}

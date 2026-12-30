@@ -13,3 +13,5 @@ export function OpenTrace(arg1:string,arg2:string):Promise<main.OpenedTrace>;
 export function OpenTraceDialog():Promise<main.OpenedTrace>;
 
 export function PickSourceFolder(arg1:string):Promise<main.OpenedTrace>;
+
+export function Version():Promise<string>;
