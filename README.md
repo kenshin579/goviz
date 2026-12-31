@@ -124,7 +124,7 @@ cd frontend && npm run check   # svelte-check type-check
 make examples                  # record the examples again, after a change to one
 ```
 
-See [CLAUDE.md](CLAUDE.md) for architecture details and contributor conventions.
+See [AGENTS.md](AGENTS.md) for architecture details and contributor conventions.
 
 ## Status
 
